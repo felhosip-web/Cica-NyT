@@ -71,7 +71,7 @@ self.addEventListener('fetch', event => {
         caches.match(event.request).then(response => {
             return response || fetch(event.request).catch(() => {
                 if (event.request.mode === 'navigate') {
-                    return caches.match('/Cica-NyT/offline.html');
+                    return caches.match('/offline.html');
                 }
             });
         })

@@ -20,7 +20,7 @@ export default defineConfig(({ command }) => ({
       }
     })
   ],
-  base: '/Cica-NyT/',
+  base: '/',
   esbuild: {
     drop: command === 'build' ? ['console', 'debugger'] : [],
   },
