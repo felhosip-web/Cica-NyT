@@ -7,6 +7,8 @@ import {
 } from './googleDriveService';
 import { generateSqlDump } from './sqlExportService';
 import { getAccessToken } from './firebaseAuth';
+import { getLicenseStatus } from './licenseService';
+import { useAppStore } from '../store/useAppStore';
 
 export interface AutoBackupConfig {
   enabled: boolean;
@@ -112,6 +114,11 @@ export async function runAutoBackupProcess(
 
   if (!config.enabled && triggerReason !== 'manual') {
     return { success: false, skipped: true, message: 'Az automatikus mentés ki van kapcsolva.' };
+  }
+
+  const isRootActive = useAppStore.getState().isRootMode;
+  if (triggerReason !== 'manual' && getLicenseStatus().status === 'locked' && !isRootActive) {
+    return { success: false, skipped: true, message: 'Licenc zárolva — automatikus mentés kihagyva.' };
   }
 
   // 1. Incremental change check

@@ -133,9 +133,13 @@ try {
 import { getLicenseStatus } from '../services/licenseService';
 import { useAppStore } from '../store/useAppStore';
 
+const LICENSE_EXEMPT_TABLES = new Set(['audit_events', 'meta']);
+
 // Add hooks to prevent writes if license is locked
 dbInstance.on('ready', () => {
     dbInstance.tables.forEach(table => {
+        if (LICENSE_EXEMPT_TABLES.has(table.name)) return;
+
         table.hook('creating', function (primKey, obj, trans) {
             const isRootActive = useAppStore.getState().isRootMode;
             if (getLicenseStatus().status === 'locked' && !isRootActive) {
