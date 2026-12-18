@@ -54,6 +54,25 @@ export default function App() {
     }).catch(() => {});
   }, []);
 
+  // Keep license status/banner fresh while the app stays open (and immediately
+  // refresh when returning to the tab), so valid -> grace -> locked transitions
+  // are reflected without requiring a license event or page reload.
+  useEffect(() => {
+    const refresh = () => useLicenseStore.getState().refreshStatus();
+    const interval = window.setInterval(refresh, 60_000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
   // Root Mode State via Zustand Store
   const { isRootMode, rootSessionUntil, setIsRootMode } = useAppStore();
 
