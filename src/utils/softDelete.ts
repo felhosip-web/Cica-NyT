@@ -148,7 +148,8 @@ export async function softDelete(
     }).catch(() => {});
 
     // Trigger sync
-    if (navigator.onLine) {
+    const isOnline = typeof navigator !== 'undefined' && navigator.onLine;
+    if (isOnline) {
       syncService.syncPending().catch(() => {});
     }
 
@@ -239,12 +240,22 @@ export async function purgeTombstones(options: PurgeOptions = {}): Promise<Purge
 
       for (const item of itemsToPurge) {
         // 1. Attempt remote hard delete if client initialized
-        if (supabase && tableMeta?.remoteTable && navigator.onLine) {
+        const isOnline = typeof navigator !== 'undefined' && navigator.onLine;
+        if (supabase && tableMeta?.remoteTable && isOnline) {
           try {
-            await supabase.from(tableMeta.remoteTable).delete().eq('id', item.id);
+            const { error: remoteError } = await supabase
+              .from(tableMeta.remoteTable)
+              .delete()
+              .eq('id', item.id);
+            if (remoteError) throw remoteError;
             result.remotePurged++;
           } catch (supErr: any) {
-            console.warn(`[purgeTombstones] Remote purge warning for ${tableName} id ${item.id}:`, supErr);
+            const message = `[purgeTombstones] Remote purge failed for ${tableName} id ${item.id}: ${supErr?.message || supErr}`;
+            console.warn(message);
+            result.errors.push(message);
+            // Keep the local tombstone so the purge can be retried later and the
+            // remote active record cannot resurrect on another device.
+            continue;
           }
         }
 

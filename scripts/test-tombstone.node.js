@@ -2,6 +2,13 @@ import fakeIndexedDB from 'fake-indexeddb';
 import fakeIDBKeyRange from 'fake-indexeddb/lib/FDBKeyRange';
 import Dexie from 'dexie';
 import assert from 'node:assert';
+import { shouldApplyRemoteRecord } from '../src/utils/tombstoneConflict.ts';
+import {
+  fromSupabaseEvent,
+  fromSupabaseTnr,
+  fromSupabaseDonationCampaign,
+  fromSupabaseDonationCampaignItem
+} from '../src/lib/mappers/supabase-mapper.ts';
 
 console.log('🧪 Starting Tombstone & Soft-Delete Acceptance Verification Tests...');
 
@@ -54,46 +61,55 @@ async function runTests() {
   console.log('✅ Test 2 passed!');
 
   // Test 3: Conflict Resolution Rule "Last non-null deletedAt wins"
-  console.log('Test 3: Sync conflict resolution (shouldApplyRemoteRecord logic)...');
-
-  function shouldApplyRemoteRecord(local, mappedRemote) {
-    if (!local) return true;
-    const localDeletedAt = local.deletedAt ? new Date(local.deletedAt).getTime() : 0;
-    const remoteDeletedAt = mappedRemote.deletedAt ? new Date(mappedRemote.deletedAt).getTime() : 0;
-
-    if (local.deletedAt && local.syncStatus === 'pending' && !mappedRemote.deletedAt) {
-      return false; // Local pending tombstone wins over active remote copy
-    }
-
-    if (mappedRemote.deletedAt && !local.deletedAt) {
-      return true; // Remote tombstone wins over active local copy
-    }
-
-    if (localDeletedAt > 0 && remoteDeletedAt > 0) {
-      return remoteDeletedAt >= localDeletedAt; // Last delete wins
-    }
-
-    const localUpdated = local.updatedAt || local.updated || local.createdAt || '';
-    const remoteUpdated = mappedRemote.updatedAt || mappedRemote.updated || mappedRemote.createdAt || '';
-    if (!localUpdated) return true;
-    if (!remoteUpdated) return false;
-    return new Date(remoteUpdated).getTime() > new Date(localUpdated).getTime();
-  }
+  console.log('Test 3: Sync conflict resolution (real shouldApplyRemoteRecord)...');
 
   // 3a. Local pending tombstone vs active remote copy -> Local wins (don't resurrect)
   const localPendingDeleted = { id: 'c1', deletedAt: '2026-10-12T10:00:00Z', syncStatus: 'pending' };
   const remoteActive = { id: 'c1', deletedAt: null, updatedAt: '2026-10-11T10:00:00Z' };
   assert.strictEqual(shouldApplyRemoteRecord(localPendingDeleted, remoteActive), false, 'Remote active copy must NOT resurrect local pending tombstone');
 
-  // 3b. Local active vs remote tombstone -> Remote wins (apply tombstone)
+  // 3b. Local synced tombstone vs newer active remote copy -> Local tombstone still wins (regression)
+  const localSyncedDeleted = {
+    id: 'c1',
+    deletedAt: '2026-10-12T10:00:00Z',
+    syncStatus: 'synced',
+    updatedAt: '2026-10-12T10:00:00Z'
+  };
+  const remoteActiveNewer = { id: 'c1', deletedAt: null, updatedAt: '2026-10-13T10:00:00Z' };
+  assert.strictEqual(
+    shouldApplyRemoteRecord(localSyncedDeleted, remoteActiveNewer),
+    false,
+    'Remote active copy must NOT resurrect an already synced local tombstone'
+  );
+
+  // 3c. Local active vs remote tombstone -> Remote wins (apply tombstone)
   const localActive = { id: 'c2', deletedAt: null, syncStatus: 'synced', updatedAt: '2026-10-10T10:00:00Z' };
   const remoteDeleted = { id: 'c2', deletedAt: '2026-10-12T12:00:00Z' };
   assert.strictEqual(shouldApplyRemoteRecord(localActive, remoteDeleted), true, 'Remote tombstone MUST propagate to active local copy');
 
-  // 3c. Both tombstoned -> Newer deletedAt wins
+  // 3d. Both tombstoned -> Newer deletedAt wins
   const localOlderDelete = { id: 'c3', deletedAt: '2026-10-10T10:00:00Z' };
   const remoteNewerDelete = { id: 'c3', deletedAt: '2026-10-12T10:00:00Z' };
   assert.strictEqual(shouldApplyRemoteRecord(localOlderDelete, remoteNewerDelete), true, 'Newer remote deletedAt wins');
+  assert.strictEqual(shouldApplyRemoteRecord(remoteNewerDelete, localOlderDelete), false, 'Older remote deletedAt does not overwrite newer tombstone');
+
+  // 3e. Both active -> newer timestamp wins
+  assert.strictEqual(
+    shouldApplyRemoteRecord(
+      { id: 'c4', deletedAt: null, updatedAt: '2026-10-10T10:00:00Z' },
+      { id: 'c4', deletedAt: null, updatedAt: '2026-10-12T10:00:00Z' }
+    ),
+    true,
+    'Newer active remote record wins'
+  );
+  assert.strictEqual(
+    shouldApplyRemoteRecord(
+      { id: 'c4', deletedAt: null, updatedAt: '2026-10-12T10:00:00Z' },
+      { id: 'c4', deletedAt: null, updatedAt: '2026-10-10T10:00:00Z' }
+    ),
+    false,
+    'Older active remote record does not overwrite newer local record'
+  );
 
   console.log('✅ Test 3 passed!');
 
@@ -123,6 +139,21 @@ async function runTests() {
   assert.strictEqual(catsAfterPurge.length, 1, 'Purge removed tombstoned item physically');
   assert.strictEqual(catsAfterPurge[0].id, 'cat_active_1', 'Only active cat remains');
   console.log('✅ Test 5 passed!');
+
+  // Test 6: Mappers preserve tombstone metadata for all pulled tables
+  console.log('Test 6: Supabase mappers preserve deletedAt/deletedBy...');
+  const deletedAt = '2026-10-12T10:00:00.000Z';
+  const mappedEvent = fromSupabaseEvent({ id: 1, deleted_at: deletedAt, deleted_by: 'tester' });
+  const mappedTnr = fromSupabaseTnr({ id: 'tnr-1', deleted_at: deletedAt, deleted_by: 'tester' });
+  const mappedCampaign = fromSupabaseDonationCampaign({ id: 1, deleted_at: deletedAt, deleted_by: 'tester' });
+  const mappedItem = fromSupabaseDonationCampaignItem({ id: 1, deleted_at: deletedAt, deleted_by: 'tester' });
+
+  assert.strictEqual(mappedEvent.deletedAt, deletedAt, 'Event mapper preserves deletedAt');
+  assert.strictEqual(mappedEvent.deletedBy, 'tester', 'Event mapper preserves deletedBy');
+  assert.strictEqual(mappedTnr.deletedAt, deletedAt, 'TNR mapper preserves deletedAt');
+  assert.strictEqual(mappedCampaign.deletedAt, deletedAt, 'Campaign mapper preserves deletedAt');
+  assert.strictEqual(mappedItem.deletedAt, deletedAt, 'Campaign item mapper preserves deletedAt');
+  console.log('✅ Test 6 passed!');
 
   console.log('\n🎉 ALL TOMBSTONE ACCEPTANCE TESTS PASSED SUCCESSFULLY!');
   process.exit(0);
