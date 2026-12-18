@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { FIRST_LAUNCH_SUMMARY, FULL_LICENSE_TEXT } from '../data/licenseText';
 import { FullLicenseModal } from './FullLicenseModal';
@@ -12,14 +13,112 @@ interface LicenseAcceptanceModalProps {
 export const LicenseAcceptanceModal: React.FC<LicenseAcceptanceModalProps> = ({ isOpen, onAccept }) => {
   const [isChecked, setIsChecked] = useState(false);
   const [showFullLicenseModal, setShowFullLicenseModal] = useState(false);
+  const modalRootRef = useRef<HTMLDivElement>(null);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return;
 
-  return (
-    <>
+    const root = document.getElementById('root');
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    const previousAriaHidden = root?.getAttribute('aria-hidden') ?? null;
+    const hadInert = root?.hasAttribute('inert') ?? false;
+
+    // Make every element behind the mandatory acceptance modal unreachable by
+    // mouse, keyboard and assistive technologies until the terms are accepted.
+    if (root) {
+      root.setAttribute('inert', '');
+      root.setAttribute('aria-hidden', 'true');
+    }
+    document.body.style.overflow = 'hidden';
+
+    const getFocusableElements = (): HTMLElement[] => {
+      const container = modalRootRef.current;
+      if (!container) return [];
+      return Array.from(
+        container.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.getClientRects().length > 0 && el.getAttribute('aria-hidden') !== 'true');
+    };
+
+    const focusFirstElement = () => {
+      const first = getFocusableElements()[0];
+      if (first) {
+        first.focus();
+      } else {
+        modalRootRef.current?.focus();
+      }
+    };
+
+    const focusTimer = window.setTimeout(focusFirstElement, 0);
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') return;
+
+      const focusable = getFocusableElements();
+      if (focusable.length === 0) {
+        event.preventDefault();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      const container = modalRootRef.current;
+
+      if (!active || !container?.contains(active)) {
+        event.preventDefault();
+        first.focus();
+        return;
+      }
+
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    const handleFocusIn = (event: FocusEvent) => {
+      const container = modalRootRef.current;
+      if (container && event.target instanceof Node && !container.contains(event.target)) {
+        focusFirstElement();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('focusin', handleFocusIn, true);
+
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('focusin', handleFocusIn, true);
+      document.body.style.overflow = previousOverflow;
+      if (root) {
+        if (!hadInert) root.removeAttribute('inert');
+        if (previousAriaHidden === null) {
+          root.removeAttribute('aria-hidden');
+        } else {
+          root.setAttribute('aria-hidden', previousAriaHidden);
+        }
+      }
+      previousFocus?.focus?.();
+    };
+  }, [isOpen]);
+
+  if (!isOpen || typeof document === 'undefined') return null;
+
+  const modalContent = (
+    <div ref={modalRootRef} tabIndex={-1}>
       <AnimatePresence>
         <div className="fixed inset-0 z-[1000] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-md">
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="license-acceptance-title"
             initial={{ opacity: 0, scale: 0.95, y: 20 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             className="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-pink-300 dark:border-slate-700 max-w-xl w-full flex flex-col max-h-[90vh] text-slate-900 dark:text-slate-100 overflow-hidden"
@@ -31,7 +130,7 @@ export const LicenseAcceptanceModal: React.FC<LicenseAcceptanceModalProps> = ({ 
                   📜
                 </div>
                 <div>
-                  <h3 className="text-lg font-black tracking-tight">Licencfeltételek</h3>
+                  <h3 id="license-acceptance-title" className="text-lg font-black tracking-tight">Licencfeltételek</h3>
                   <p className="text-pink-100 text-xs font-medium">
                     HES Projects® by FePe
                   </p>
@@ -121,6 +220,8 @@ export const LicenseAcceptanceModal: React.FC<LicenseAcceptanceModalProps> = ({ 
         isOpen={showFullLicenseModal}
         onClose={() => setShowFullLicenseModal(false)}
       />
-    </>
+    </div>
   );
+
+  return createPortal(modalContent, document.body);
 };

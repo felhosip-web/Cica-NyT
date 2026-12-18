@@ -113,11 +113,15 @@ export const removeLicense = () => {
 
 export const runBackgroundLicenseCheck = async () => {
   const state = getLicenseStatus();
-  if (state.key) {
-    const isValid = await checkLicenseRemote(state.key);
-    if (isValid) {
-      localStorage.setItem(LICENSE_LAST_CHECK_STORAGE_KEY, Date.now().toString());
-      notifyLicenseStatusChange();
-    }
+  if (!state.key) return;
+
+  // A client-side/local background check must NOT extend lastCheck: otherwise
+  // every app start would silently renew an expired license and the
+  // valid -> grace -> locked state machine would never advance across restarts.
+  // lastCheck is refreshed only by an explicit validateLicenseLocally() call
+  // (saving/re-validating the key) or a future server-confirmed check.
+  const isValid = await checkLicenseRemote(state.key);
+  if (!isValid) {
+    notifyLicenseStatusChange();
   }
 };
