@@ -1,9 +1,21 @@
 import { createClient } from '@supabase/supabase-js';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../lib/db';
-import { toSupabaseCat, fromSupabaseCat, toSupabaseFosterParent, fromSupabaseFosterParent, toSupabaseFosterSupply, toSupabaseFosterExpense, toSupabaseInventory, fromSupabaseInventory, toSupabaseFinance } from '../lib/mappers/supabase-mapper';
+import {
+  toSupabaseCat, fromSupabaseCat,
+  toSupabaseFosterParent, fromSupabaseFosterParent,
+  toSupabaseFosterSupply, fromSupabaseFosterSupply,
+  toSupabaseFosterExpense, fromSupabaseFosterExpense,
+  toSupabaseInventory, fromSupabaseInventory,
+  toSupabaseFinance, fromSupabaseFinance,
+  toSupabaseEvent, fromSupabaseEvent,
+  toSupabaseTnr, fromSupabaseTnr,
+  toSupabaseDonationCampaign, fromSupabaseDonationCampaign,
+  toSupabaseDonationCampaignItem, fromSupabaseDonationCampaignItem
+} from '../lib/mappers/supabase-mapper';
 import { getLicenseStatus, LICENSE_STATUS_CHANGE_EVENT } from './licenseService';
 import { logEvent } from '../utils/eventLog';
+import { shouldApplyRemoteRecord } from '../utils/tombstoneConflict';
 import { useToastStore } from '../store/useToastStore';
 
 /**
@@ -343,6 +355,82 @@ export class SyncService {
                 }
             }
 
+            // 7. Sync Pending Events
+            if (db.events) {
+                const pendingEvents = await db.events.where('syncStatus').equals('pending').toArray().catch(() => []);
+                for (const ev of pendingEvents) {
+                    const result = await this.runLicenseGuardedRequest(signal => this.supabase
+                        .from('events')
+                        .upsert(toSupabaseEvent(ev))
+                        .abortSignal(signal));
+                    if (!result) return;
+                    const { error } = result;
+                    if (!error) {
+                        if (this.isLicenseLocked()) return;
+                        await db.events.update(ev.id, { syncStatus: 'synced' });
+                    } else {
+                        console.error("[SyncService] Sync events error:", error);
+                    }
+                }
+            }
+
+            // 8. Sync Pending TNR
+            if (db.tnr) {
+                const pendingTnr = await db.tnr.where('syncStatus').equals('pending').toArray().catch(() => []);
+                for (const tnr of pendingTnr) {
+                    const result = await this.runLicenseGuardedRequest(signal => this.supabase
+                        .from('tnr_records')
+                        .upsert(toSupabaseTnr(tnr))
+                        .abortSignal(signal));
+                    if (!result) return;
+                    const { error } = result;
+                    if (!error) {
+                        if (this.isLicenseLocked()) return;
+                        await db.tnr.update(tnr.id, { syncStatus: 'synced' });
+                    } else {
+                        console.error("[SyncService] Sync TNR error:", error);
+                    }
+                }
+            }
+
+            // 9. Sync Pending Donation Campaigns
+            if (db.donationCampaigns) {
+                const pendingCampaigns = await db.donationCampaigns.where('syncStatus').equals('pending').toArray().catch(() => []);
+                for (const camp of pendingCampaigns) {
+                    const result = await this.runLicenseGuardedRequest(signal => this.supabase
+                        .from('donation_campaigns')
+                        .upsert(toSupabaseDonationCampaign(camp))
+                        .abortSignal(signal));
+                    if (!result) return;
+                    const { error } = result;
+                    if (!error) {
+                        if (this.isLicenseLocked()) return;
+                        await db.donationCampaigns.update(camp.id, { syncStatus: 'synced' });
+                    } else {
+                        console.error("[SyncService] Sync donation campaigns error:", error);
+                    }
+                }
+            }
+
+            // 10. Sync Pending Donation Campaign Items
+            if (db.donationCampaignItems) {
+                const pendingItems = await db.donationCampaignItems.where('syncStatus').equals('pending').toArray().catch(() => []);
+                for (const item of pendingItems) {
+                    const result = await this.runLicenseGuardedRequest(signal => this.supabase
+                        .from('donation_campaign_items')
+                        .upsert(toSupabaseDonationCampaignItem(item))
+                        .abortSignal(signal));
+                    if (!result) return;
+                    const { error } = result;
+                    if (!error) {
+                        if (this.isLicenseLocked()) return;
+                        await db.donationCampaignItems.update(item.id, { syncStatus: 'synced' });
+                    } else {
+                        console.error("[SyncService] Sync donation campaign items error:", error);
+                    }
+                }
+            }
+
             // 3. Sync Pending Foster Supplies
             if (db.fosterSupplies) {
                 const pendingSupplies = await db.fosterSupplies.where('syncStatus').equals('pending').toArray().catch(() => []);
@@ -464,9 +552,10 @@ export class SyncService {
             if (!catErr && Array.isArray(catData)) {
                 for (const remoteCat of catData) {
                     const localCat = await db.cats.get(remoteCat.id);
-                    if (!localCat || (remoteCat.updated && localCat.updated && new Date(remoteCat.updated) > new Date(localCat.updated))) {
+                    const mappedCat = fromSupabaseCat(remoteCat);
+                    if (shouldApplyRemoteRecord(localCat, mappedCat)) {
                         if (this.isLicenseLocked()) return;
-                        await db.cats.put(fromSupabaseCat(remoteCat));
+                        await db.cats.put(mappedCat);
                     }
                 }
             }
@@ -483,7 +572,7 @@ export class SyncService {
                     for (const remoteFoster of fosterData) {
                         const localFoster = await db.fosterParents.get(remoteFoster.id);
                         const mappedFoster = fromSupabaseFosterParent(remoteFoster);
-                        if (!localFoster || (mappedFoster.updatedAt && localFoster.updatedAt && new Date(mappedFoster.updatedAt) > new Date(localFoster.updatedAt))) {
+                        if (shouldApplyRemoteRecord(localFoster, mappedFoster)) {
                             if (this.isLicenseLocked()) return;
                             await db.fosterParents.put(mappedFoster);
                         }
@@ -503,9 +592,149 @@ export class SyncService {
                     for (const remoteInv of invData) {
                         const localInv = await db.inventory.get(remoteInv.id);
                         const mappedInv = fromSupabaseInventory(remoteInv);
-                        if (!localInv || (mappedInv.updatedAt && localInv.updatedAt && new Date(mappedInv.updatedAt) > new Date(localInv.updatedAt))) {
+                        if (shouldApplyRemoteRecord(localInv, mappedInv)) {
                             if (this.isLicenseLocked()) return;
                             await db.inventory.put(mappedInv);
+                        }
+                    }
+                }
+            }
+
+            // Pull Finances
+            if (db.finances) {
+                const finResult = await this.runLicenseGuardedRequest(signal => this.supabase
+                    .from('finances')
+                    .select('*')
+                    .abortSignal(signal));
+                if (!finResult) return;
+                const { data: finData, error: finErr } = finResult;
+                if (!finErr && Array.isArray(finData)) {
+                    for (const remoteFin of finData) {
+                        const localFin = await db.finances.get(remoteFin.id);
+                        const mappedFin = fromSupabaseFinance(remoteFin);
+                        if (shouldApplyRemoteRecord(localFin, mappedFin)) {
+                            if (this.isLicenseLocked()) return;
+                            await db.finances.put(mappedFin);
+                        }
+                    }
+                }
+            }
+
+            // Pull Foster Supplies
+            if (db.fosterSupplies) {
+                const supplyResult = await this.runLicenseGuardedRequest(signal => this.supabase
+                    .from('foster_supplies')
+                    .select('*')
+                    .abortSignal(signal));
+                if (!supplyResult) return;
+                const { data: supData, error: supErr } = supplyResult;
+                if (!supErr && Array.isArray(supData)) {
+                    for (const remoteSup of supData) {
+                        const localSup = await db.fosterSupplies.get(remoteSup.id);
+                        const mappedSup = fromSupabaseFosterSupply(remoteSup);
+                        if (shouldApplyRemoteRecord(localSup, mappedSup)) {
+                            if (this.isLicenseLocked()) return;
+                            await db.fosterSupplies.put(mappedSup);
+                        }
+                    }
+                }
+            }
+
+            // Pull Foster Expenses
+            if (db.fosterExpenses) {
+                const expResult = await this.runLicenseGuardedRequest(signal => this.supabase
+                    .from('foster_expenses')
+                    .select('*')
+                    .abortSignal(signal));
+                if (!expResult) return;
+                const { data: expData, error: expErr } = expResult;
+                if (!expErr && Array.isArray(expData)) {
+                    for (const remoteExp of expData) {
+                        const localExp = await db.fosterExpenses.get(remoteExp.id);
+                        const mappedExp = fromSupabaseFosterExpense(remoteExp);
+                        if (shouldApplyRemoteRecord(localExp, mappedExp)) {
+                            if (this.isLicenseLocked()) return;
+                            await db.fosterExpenses.put(mappedExp);
+                        }
+                    }
+                }
+            }
+
+            // Pull Events
+            if (db.events) {
+                const evResult = await this.runLicenseGuardedRequest(signal => this.supabase
+                    .from('events')
+                    .select('*')
+                    .abortSignal(signal));
+                if (!evResult) return;
+                const { data: evData, error: evErr } = evResult;
+                if (!evErr && Array.isArray(evData)) {
+                    for (const remoteEv of evData) {
+                        const localEv = await db.events.get(remoteEv.id);
+                        const mappedEv = fromSupabaseEvent(remoteEv);
+                        if (shouldApplyRemoteRecord(localEv, mappedEv)) {
+                            if (this.isLicenseLocked()) return;
+                            await db.events.put(mappedEv);
+                        }
+                    }
+                }
+            }
+
+            // Pull TNR Records
+            if (db.tnr) {
+                const tnrResult = await this.runLicenseGuardedRequest(signal => this.supabase
+                    .from('tnr_records')
+                    .select('*')
+                    .abortSignal(signal));
+                if (!tnrResult) return;
+                const { data: tnrData, error: tnrErr } = tnrResult;
+                if (!tnrErr && Array.isArray(tnrData)) {
+                    for (const remoteTnr of tnrData) {
+                        const localTnr = await db.tnr.get(remoteTnr.id);
+                        const mappedTnr = fromSupabaseTnr(remoteTnr);
+                        if (shouldApplyRemoteRecord(localTnr, mappedTnr)) {
+                            if (this.isLicenseLocked()) return;
+                            await db.tnr.put(mappedTnr);
+                        }
+                    }
+                }
+            }
+
+            // Pull Donation Campaigns
+            if (db.donationCampaigns) {
+                const campResult = await this.runLicenseGuardedRequest(signal => this.supabase
+                    .from('donation_campaigns')
+                    .select('*')
+                    .abortSignal(signal));
+                if (!campResult) return;
+                const { data: campData, error: campErr } = campResult;
+                if (!campErr && Array.isArray(campData)) {
+                    for (const remoteCamp of campData) {
+                        const localCamp = await db.donationCampaigns.get(remoteCamp.id);
+                        const mappedCamp = fromSupabaseDonationCampaign(remoteCamp);
+                        if (shouldApplyRemoteRecord(localCamp, mappedCamp)) {
+                            if (this.isLicenseLocked()) return;
+                            await db.donationCampaigns.put(mappedCamp);
+                        }
+                    }
+                }
+            }
+
+            // Pull Donation Campaign Items
+            if (db.donationCampaignItems) {
+                const itemResult = await this.runLicenseGuardedRequest(signal => this.supabase
+                    .from('donation_campaign_items')
+                    .select('*')
+                    .abortSignal(signal));
+                if (!itemResult) return;
+                const { data: itemData, error: itemErr } = itemResult;
+                if (!itemErr && Array.isArray(itemData)) {
+                    for (const remoteItem of itemData) {
+                        const localItem = await db.donationCampaignItems.get(remoteItem.id);
+                        const mappedItem = fromSupabaseDonationCampaignItem(remoteItem);
+                        if (shouldApplyRemoteRecord(localItem, mappedItem)) {
+                            if (this.isLicenseLocked()) return;
+                            await db.donationCampaignItems.put(mappedItem);
                         }
                     }
                 }
