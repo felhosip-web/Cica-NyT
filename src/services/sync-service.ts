@@ -14,6 +14,7 @@ import {
   toSupabaseDonationCampaignItem, fromSupabaseDonationCampaignItem
 } from '../lib/mappers/supabase-mapper';
 import { getLicenseStatus, LICENSE_STATUS_CHANGE_EVENT } from './licenseService';
+import { runAsSystem } from '../lib/rbacContext';
 import { logEvent } from '../utils/eventLog';
 import { shouldApplyRemoteRecord } from '../utils/tombstoneConflict';
 import { useToastStore } from '../store/useToastStore';
@@ -293,6 +294,7 @@ export class SyncService {
      * Synchronizes all pending records from local database to Supabase
      */
     async syncPending() {
+        return runAsSystem(async () => {
         if (this.isLicenseLocked()) return;
         let settings = await db.settings.get('main');
         if (!settings) settings = await db.settings.get('org');
@@ -529,12 +531,14 @@ export class SyncService {
             this.syncing = false;
             this.updateSyncUI();
         }
+        });
     }
 
     /**
      * Pulls remote records from Supabase and updates local database with newer versions
      */
     async pullRemote() {
+        return runAsSystem(async () => {
         if (this.isLicenseLocked()) return;
         let settings = await db.settings.get('main');
         if (!settings) settings = await db.settings.get('org');
@@ -744,6 +748,7 @@ export class SyncService {
                 console.error("[SyncService] Pull remote failed", e);
             }
         }
+        });
     }
 }
 

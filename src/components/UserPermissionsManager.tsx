@@ -6,6 +6,7 @@ import { SupabaseRbacSection } from './SupabaseRbacSection';
 import { VisualRbacCanvasModal } from './VisualRbacCanvasModal';
 import { logAuthAuditEvent } from '../services/authAuditService';
 import { CustomSelect } from './CustomSelect';
+import { useToastStore } from '../store/useToastStore';
 
 export const UserPermissionsManager: React.FC = () => {
   const {
@@ -51,11 +52,40 @@ export const UserPermissionsManager: React.FC = () => {
   const [switchingToUser, setSwitchingToUser] = useState<UserAccount | null>(null);
   const [enteredPin, setEnteredPin] = useState('');
   const [pinError, setPinError] = useState(false);
+  const [pinAttempts, setPinAttempts] = useState(0);
+
+  // --- PIN Setup before switch (for fresh accounts with no PIN) ---
+  const [settingPinForUser, setSettingPinForUser] = useState<UserAccount | null>(null);
+  const [newPin, setNewPin] = useState('');
+  const [confirmNewPin, setConfirmNewPin] = useState('');
+  const [pinSetupError, setPinSetupError] = useState('');
+
+  const canCreateUsers = useAppStore((s) => s.hasPermission('users.create'));
+  const canUpdateUsers = useAppStore((s) => s.hasPermission('users.update'));
+  const canDeleteUsers = useAppStore((s) => s.hasPermission('users.delete'));
 
   // --- Reset Confirmation ---
   const [showResetConfirm, setShowResetConfirm] = useState(false);
 
   const currentUser = users.find((u) => u.id === currentUserId) || users[0];
+  const actor = users.find((u) => u.id === currentUserId);
+  const actorIsRoot = isRootMode || actor?.id === 'user_root' || actor?.roleId === 'root';
+  const isPrivilegedPermission = (key: keyof UserPermissions) =>
+    !actorIsRoot && (
+      key === 'users.read' ||
+      key === 'users.create' ||
+      key === 'users.update' ||
+      key === 'users.delete' ||
+      key === 'canManageUsers' ||
+      key === 'canManageSettings'
+    );
+  const canEditTargetUser = (user: UserAccount) =>
+    canUpdateUsers && (actorIsRoot || (user.id !== 'user_root' && user.roleId !== 'root'));
+  const canDeleteTargetUser = (user: UserAccount) =>
+    canDeleteUsers &&
+    user.id !== 'user_root' &&
+    user.id !== currentUserId &&
+    (actorIsRoot || user.roleId !== 'root');
 
   const handleOpenNewUserModal = () => {
     setEditingUser('new');
@@ -86,6 +116,23 @@ export const UserPermissionsManager: React.FC = () => {
   const handleSaveUser = (e: React.FormEvent) => {
     e.preventDefault();
     if (!userName.trim()) return;
+
+    if (editingUser === 'new' && !canCreateUsers) {
+      useToastStore.getState().showWarning('Nincs jogosultságod új felhasználó létrehozásához (users.create).');
+      return;
+    }
+    if (editingUser !== 'new' && !canUpdateUsers) {
+      useToastStore.getState().showWarning('Nincs jogosultságod felhasználó módosításához (users.update).');
+      return;
+    }
+    if (editingUser !== 'new' && editingUser && !actorIsRoot && (editingUser.id === 'user_root' || editingUser.roleId === 'root')) {
+      useToastStore.getState().showWarning('A Root fiók csak Root jogosultsággal módosítható.');
+      return;
+    }
+    if (!actorIsRoot && userRole === 'root') {
+      useToastStore.getState().showWarning('Root szerepkör kiosztása csak Root felhasználó számára engedélyezett.');
+      return;
+    }
 
     if (editingUser === 'new') {
       const newUser: UserAccount = {
@@ -157,6 +204,15 @@ export const UserPermissionsManager: React.FC = () => {
     e.preventDefault();
     if (!roleName.trim()) return;
 
+    if (!canUpdateUsers) {
+      useToastStore.getState().showWarning('Szerepkör módosításához users.update jogosultság szükséges.');
+      return;
+    }
+    if (editingRole !== 'new' && editingRole && !actorIsRoot && editingRole.id === 'root') {
+      useToastStore.getState().showWarning('A Root szerepkör csak Root felhasználó által módosítható.');
+      return;
+    }
+
     if (editingRole === 'new') {
       const newRole: UserRole = {
         id: `role_${Date.now()}`,
@@ -184,15 +240,34 @@ export const UserPermissionsManager: React.FC = () => {
   const handleAttemptUserSwitch = (targetUser: UserAccount) => {
     if (targetUser.id === currentUserId) return;
 
+    if (!targetUser.active) {
+      useToastStore.getState().showWarning('Inaktív felhasználói fiók nem vehető át.');
+      return;
+    }
+
     if (targetUser.pin && targetUser.pin.trim().length > 0) {
       setSwitchingToUser(targetUser);
       setEnteredPin('');
       setPinError(false);
-    } else {
-      setCurrentUserId(targetUser.id);
-      addDebugLog(`[Multi-User] Aktív profil átváltva: ${targetUser.name}`);
-      logAuthAuditEvent('USER_SWITCH', { id: targetUser.id, name: targetUser.name, roleId: targetUser.roleId }, `Profilváltás PIN kód nélkül: ${currentUser.name} ➔ ${targetUser.name}`);
+      setPinAttempts(0);
+      return;
     }
+
+    // Fresh-install accounts may have no PIN. Require explicit PIN setup before
+    // switching so empty PINs can never be used as an unprotected login.
+    if (!actorIsRoot && (targetUser.id === 'user_root' || targetUser.roleId === 'root')) {
+      useToastStore.getState().showWarning('A Root fiók PIN kódja csak Root jogosultsággal állítható be.');
+      return;
+    }
+    if (!canUpdateUsers) {
+      useToastStore.getState().showWarning('Ehhez a fiókhoz még nincs PIN beállítva. Kérd meg az adminisztrátort a PIN beállítására.');
+      return;
+    }
+
+    setSettingPinForUser(targetUser);
+    setNewPin('');
+    setConfirmNewPin('');
+    setPinSetupError('');
   };
 
   const handleConfirmPinSwitch = (e: React.FormEvent) => {
@@ -206,13 +281,50 @@ export const UserPermissionsManager: React.FC = () => {
       setSwitchingToUser(null);
       setEnteredPin('');
       setPinError(false);
+      setPinAttempts(0);
     } else {
+      const nextAttempts = pinAttempts + 1;
+      setPinAttempts(nextAttempts);
       setPinError(true);
       logAuthAuditEvent('LOGIN_FAILED', { id: switchingToUser.id, name: switchingToUser.name, roleId: switchingToUser.roleId }, `Sikertelen PIN próbálkozás profilváltáskor: ${switchingToUser.name}`, {
         status: 'FAILED',
       });
       setEnteredPin('');
+
+      if (nextAttempts >= 5) {
+        useToastStore.getState().showWarning('Túl sok hibás PIN próbálkozás. A profilváltás megszakítva.');
+        setSwitchingToUser(null);
+        setPinError(false);
+        setPinAttempts(0);
+      }
     }
+  };
+
+  const handleConfirmPinSetup = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!settingPinForUser) return;
+
+    const trimmedPin = newPin.trim();
+    if (trimmedPin.length < 4) {
+      setPinSetupError('A PIN kód legalább 4 karakter legyen.');
+      return;
+    }
+    if (trimmedPin !== confirmNewPin.trim()) {
+      setPinSetupError('A két PIN kód nem egyezik.');
+      return;
+    }
+
+    updateUser(settingPinForUser.id, { pin: trimmedPin });
+    setCurrentUserId(settingPinForUser.id);
+    addDebugLog(`[Multi-User] PIN beállítva és profil átváltva: ${settingPinForUser.name}`);
+    logAuthAuditEvent('USER_UPDATED', { id: currentUser.id, name: currentUser.name, roleId: currentUser.roleId }, `PIN kód beállítva profilváltás előtt: ${settingPinForUser.name}`, {
+      targetUserId: settingPinForUser.id,
+      targetUserName: settingPinForUser.name,
+    });
+    setSettingPinForUser(null);
+    setNewPin('');
+    setConfirmNewPin('');
+    setPinSetupError('');
   };
 
   const permissionCategories: {
@@ -298,7 +410,8 @@ export const UserPermissionsManager: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowCanvasModal(true)}
-              className="px-3.5 py-2 bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black rounded-xl shadow-lg transition flex items-center gap-1.5 cursor-pointer text-xs"
+              disabled={!canUpdateUsers}
+              className="px-3.5 py-2 bg-gradient-to-r from-amber-400 via-orange-500 to-amber-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black rounded-xl shadow-lg transition flex items-center gap-1.5 cursor-pointer text-xs disabled:opacity-50 disabled:cursor-not-allowed"
               title="Vizuális Drag & Drop RLS Jogosultság Szerkesztő Canvas Munkaterület"
             >
               <span>🎨</span>
@@ -307,12 +420,14 @@ export const UserPermissionsManager: React.FC = () => {
 
             <button
               type="button"
+              disabled={!canUpdateUsers}
               onClick={() => {
+                if (!canUpdateUsers) return;
                 const nextState = !multiUserModeEnabled;
                 setMultiUserModeEnabled(nextState);
                 addDebugLog(`[Multi-User] Több-felhasználós mód ${nextState ? 'ENGEDÉLYEZVE' : 'KIKAPCSOLVA'}`);
               }}
-              className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow-sm transition flex items-center gap-2 shrink-0 cursor-pointer ${
+              className={`px-4 py-2 rounded-xl font-extrabold text-xs shadow-sm transition flex items-center gap-2 shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                 multiUserModeEnabled
                   ? 'bg-emerald-500 hover:bg-emerald-600 text-white ring-2 ring-emerald-300'
                   : 'bg-purple-600 hover:bg-purple-700 text-white'
@@ -391,13 +506,15 @@ export const UserPermissionsManager: React.FC = () => {
               <h5 className="font-bold text-gray-800 text-xs">Regisztrált Felhasználók</h5>
               <p className="text-[10px] text-gray-500">Kattintson az "Átváltás" gombra a profil kiválasztásához.</p>
             </div>
-            <button
-              type="button"
-              onClick={handleOpenNewUserModal}
-              className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white font-extrabold rounded-xl shadow-xs transition flex items-center gap-1 cursor-pointer"
-            >
-              <span>➕ Új Felhasználó</span>
-            </button>
+            {canCreateUsers && (
+              <button
+                type="button"
+                onClick={handleOpenNewUserModal}
+                className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white font-extrabold rounded-xl shadow-xs transition flex items-center gap-1 cursor-pointer"
+              >
+                <span>➕ Új Felhasználó</span>
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -435,15 +552,17 @@ export const UserPermissionsManager: React.FC = () => {
                     </div>
 
                     <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditUserModal(u)}
-                        className="p-1 text-gray-400 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition"
-                        title="Szerkesztés"
-                      >
-                        ✏️
-                      </button>
-                      {u.id !== 'user_root' && (
+                      {canEditTargetUser(u) && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditUserModal(u)}
+                          className="p-1 text-gray-400 hover:text-purple-700 hover:bg-purple-50 rounded-lg transition"
+                          title="Szerkesztés"
+                        >
+                          ✏️
+                        </button>
+                      )}
+                      {canDeleteTargetUser(u) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -481,14 +600,20 @@ export const UserPermissionsManager: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleAttemptUserSwitch(u)}
-                    disabled={isActiveUser}
-                    className={`w-full py-1.5 rounded-xl font-bold text-[11px] transition flex items-center justify-center gap-1 cursor-pointer ${
+                    disabled={isActiveUser || !u.active}
+                    className={`w-full py-1.5 rounded-xl font-bold text-[11px] transition flex items-center justify-center gap-1 cursor-pointer disabled:cursor-not-allowed ${
                       isActiveUser
                         ? 'bg-purple-200 text-purple-800 cursor-default opacity-80'
-                        : 'bg-gray-100 hover:bg-purple-600 hover:text-white text-gray-700'
+                        : !u.active
+                          ? 'bg-gray-200 text-gray-400'
+                          : 'bg-gray-100 hover:bg-purple-600 hover:text-white text-gray-700'
                     }`}
                   >
-                    {isActiveUser ? '✓ Ez a Bejelentkezett Fiók' : '⚡ Átváltás Erre a Profilra'}
+                    {isActiveUser
+                      ? '✓ Ez a Bejelentkezett Fiók'
+                      : !u.active
+                        ? '🚫 Inaktív fiók'
+                        : '⚡ Átváltás Erre a Profilra'}
                   </button>
                 </div>
               );
@@ -506,20 +631,24 @@ export const UserPermissionsManager: React.FC = () => {
               <p className="text-[10px] text-gray-500">Módosítsa a meglévő szerepkörök engedélyeit vagy hozzon létre újat.</p>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setShowResetConfirm(true)}
-                className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition text-[11px]"
-              >
-                🔄 Alapértékek
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenNewRoleModal}
-                className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white font-extrabold rounded-xl shadow-xs transition flex items-center gap-1 cursor-pointer"
-              >
-                <span>➕ Új Egyedi Szerepkör</span>
-              </button>
+              {actorIsRoot && (
+                <button
+                  type="button"
+                  onClick={() => setShowResetConfirm(true)}
+                  className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition text-[11px]"
+                >
+                  🔄 Alapértékek
+                </button>
+              )}
+              {canUpdateUsers && (
+                <button
+                  type="button"
+                  onClick={handleOpenNewRoleModal}
+                  className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white font-extrabold rounded-xl shadow-xs transition flex items-center gap-1 cursor-pointer"
+                >
+                  <span>➕ Új Egyedi Szerepkör</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -540,14 +669,16 @@ export const UserPermissionsManager: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEditRoleModal(r)}
-                      className="px-2.5 py-1 bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold rounded-lg text-[10px] transition"
-                    >
-                      ✏️ Jogosultságok
-                    </button>
-                    {!r.isSystemRole && (
+                    {canUpdateUsers && (actorIsRoot || r.id !== 'root') && (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditRoleModal(r)}
+                        className="px-2.5 py-1 bg-purple-50 hover:bg-purple-100 text-purple-700 font-bold rounded-lg text-[10px] transition"
+                      >
+                        ✏️ Jogosultságok
+                      </button>
+                    )}
+                    {canUpdateUsers && !r.isSystemRole && (
                       <button
                         type="button"
                         onClick={() => {
@@ -655,11 +786,13 @@ export const UserPermissionsManager: React.FC = () => {
                     <CustomSelect
                       value={userRole}
                       onChange={(val) => setUserRole(val)}
-                      options={roles.map((r) => ({
-                        value: r.id,
-                        label: r.name,
-                        icon: '🛡️',
-                      }))}
+                      options={roles
+                        .filter((r) => actorIsRoot || r.id !== 'root')
+                        .map((r) => ({
+                          value: r.id,
+                          label: r.name,
+                          icon: '🛡️',
+                        }))}
                       title="Szerepkör Kiválasztása"
                       colorScheme="purple"
                       buttonClassName="w-full p-2.5 bg-gray-50 border border-gray-300 rounded-xl font-bold text-gray-800 text-xs"
@@ -720,12 +853,20 @@ export const UserPermissionsManager: React.FC = () => {
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
                               {cat.items.map((p) => {
                                 const val = customPermissions[p.key] ?? roles.find((r) => r.id === userRole)?.permissions[p.key];
+                                const privileged = isPrivilegedPermission(p.key);
 
                                 return (
-                                  <label key={p.key} className="flex items-center gap-2 text-[10px] font-bold text-gray-800 cursor-pointer">
+                                  <label
+                                    key={p.key}
+                                    className={`flex items-center gap-2 text-[10px] font-bold text-gray-800 ${
+                                      privileged ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'
+                                    }`}
+                                    title={privileged ? 'Csak Root adhat felhasználókezelési jogot' : undefined}
+                                  >
                                     <input
                                       type="checkbox"
                                       checked={!!val}
+                                      disabled={privileged}
                                       onChange={(e) =>
                                         setCustomPermissions({
                                           ...customPermissions,
@@ -823,15 +964,19 @@ export const UserPermissionsManager: React.FC = () => {
                         <div className="grid grid-cols-1 gap-1.5 pt-0.5">
                           {cat.items.map((p) => {
                             const isChecked = rolePermissions[p.key];
+                            const privileged = isPrivilegedPermission(p.key);
 
                             return (
                               <label
                                 key={p.key}
-                                className={`p-2 rounded-xl border flex items-center justify-between cursor-pointer transition ${
-                                  isChecked
-                                    ? 'bg-purple-50 border-purple-300 text-purple-900 font-bold'
-                                    : 'bg-white border-gray-200 text-gray-600'
+                                className={`p-2 rounded-xl border flex items-center justify-between transition ${
+                                  privileged
+                                    ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
+                                    : isChecked
+                                      ? 'bg-purple-50 border-purple-300 text-purple-900 font-bold cursor-pointer'
+                                      : 'bg-white border-gray-200 text-gray-600 cursor-pointer'
                                 }`}
+                                title={privileged ? 'Csak Root adhat felhasználókezelési jogot' : undefined}
                               >
                                 <div>
                                   <div className="text-[11px]">{p.label}</div>
@@ -840,6 +985,7 @@ export const UserPermissionsManager: React.FC = () => {
                                 <input
                                   type="checkbox"
                                   checked={!!isChecked}
+                                  disabled={privileged}
                                   onChange={(e) =>
                                     setRolePermissions({
                                       ...rolePermissions,
@@ -870,6 +1016,86 @@ export const UserPermissionsManager: React.FC = () => {
                     className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-extrabold rounded-xl shadow-xs transition"
                   >
                     💾 Szerepkör Mentése
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* PIN SETUP MODAL (fresh accounts without PIN) */}
+      <AnimatePresence>
+        {settingPinForUser && (
+          <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4 border border-purple-100 text-xs"
+            >
+              <div className="flex items-center justify-between border-b pb-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-xl">{settingPinForUser.avatarEmoji}</span>
+                  <div>
+                    <h4 className="font-extrabold text-gray-900 text-sm">PIN Kód Beállítása</h4>
+                    <p className="text-[10px] text-gray-500">{settingPinForUser.name}</p>
+                  </div>
+                </div>
+                <button onClick={() => setSettingPinForUser(null)} className="text-gray-400 hover:text-gray-600 font-bold text-base">
+                  ✕
+                </button>
+              </div>
+
+              <p className="text-[11px] text-gray-600 leading-snug">
+                Ehhez a fiókhoz még nincs PIN kód beállítva. A profilváltás előtt adj meg egy legalább 4 karakteres PIN kódot.
+              </p>
+
+              <form onSubmit={handleConfirmPinSetup} className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">Új PIN kód</label>
+                  <input
+                    type="password"
+                    autoFocus
+                    maxLength={6}
+                    value={newPin}
+                    onChange={(e) => {
+                      setNewPin(e.target.value);
+                      setPinSetupError('');
+                    }}
+                    placeholder="••••"
+                    className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl font-mono text-center text-lg tracking-widest focus:ring-2 focus:ring-purple-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-gray-700 mb-1">PIN kód megerősítése</label>
+                  <input
+                    type="password"
+                    maxLength={6}
+                    value={confirmNewPin}
+                    onChange={(e) => {
+                      setConfirmNewPin(e.target.value);
+                      setPinSetupError('');
+                    }}
+                    placeholder="••••"
+                    className="w-full p-3 bg-gray-50 border border-gray-300 rounded-xl font-mono text-center text-lg tracking-widest focus:ring-2 focus:ring-purple-500"
+                  />
+                  {pinSetupError && <p className="text-[10px] font-bold text-red-600 mt-1">⚠️ {pinSetupError}</p>}
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSettingPinForUser(null)}
+                    className="px-3.5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold rounded-xl transition"
+                  >
+                    Mégse
+                  </button>
+                  <button
+                    type="submit"
+                    className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-extrabold rounded-xl shadow-xs transition"
+                  >
+                    🔐 PIN Mentése és Átváltás
                   </button>
                 </div>
               </form>
@@ -920,7 +1146,11 @@ export const UserPermissionsManager: React.FC = () => {
                       pinError ? 'border-red-500 bg-red-50 text-red-900' : 'border-gray-300 focus:ring-purple-500'
                     }`}
                   />
-                  {pinError && <p className="text-[10px] font-bold text-red-600 mt-1">⚠️ Hibás PIN kód!</p>}
+                  {pinError && (
+                    <p className="text-[10px] font-bold text-red-600 mt-1">
+                      ⚠️ Hibás PIN kód! Hátralévő próbálkozás: {Math.max(0, 5 - pinAttempts)}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex justify-end gap-2">

@@ -110,3 +110,30 @@ A feltárt P0/P1 hibák hiánytalanul javításra kerültek a kódbázisban:
 | **P0** | Vizuális UI | Pénzügy modul táblanév eltérés (`expenses` vs `finances`) | ✅ JAVÍTVA (v2.26.0) |
 | **P1** | User Manager | Új felhasználó felvételénél `caregiver` téves role ID fallback | ✅ JAVÍTVA (v2.26.0) |
 | **P2** | Doksi & Verzió| RBAC audit jelentés és v2.26.0 verzió kiadása | ✅ JAVÍTVA (v2.26.0) |
+
+---
+
+## 8. 2026. decemberi RBAC Biztonsági Audit és Javítások (v2.34.2)
+
+**Dátum:** 2026. december 19.
+**Verzió:** 2.34.2
+
+A több-felhasználós jogosultságkezelés, a Root fiók védelme, a felhasználói felület modul-gátjai és a Dexie írási hookok újbóli auditja és javítása megtörtént.
+
+### Feltárt és javított hibák
+
+| Prioritás | Terület | Hiba | Javítás |
+| :---: | :--- | :--- | :--- |
+| **P0** | `useAppStore.ts` | Több-felhasználós mód kikapcsolásakor vagy ismeretlen/inaktív felhasználónál teljes jogosultság (`DEFAULT_PERMISSIONS_FULL`) járt. | A több-felhasználós módtól függetlenül szerepkör-alapú a kiértékelés; ismeretlen vagy inaktív fiók mindig a beépített GUEST olvasási jogát kapja, licenc-kapacitásokkal szűkítve. Root mód továbbra is teljes bypass. |
+| **P0** | Root eszkaláció | Nem-Root szereplő Root szerepkört oszthatott ki, módosíthatta/törölhette a `user_root` fiókot, vagy `users.*` egyedi felülbírálást adhatott. | Nem-Root nem adhat `root` szerepkört, nem módosíthat/törölhet Root fiókot vagy Root szerepkört. A `user_root` azonosító és a saját aktív fiók nem törölhető; a Root fiók nem deaktiválható és a szerepköre nem módosítható. A `users.read/create/update/delete`, `canManageUsers`, `canManageSettings` felülbírálások és szerepkör-jogok nem-Root számára nem adhatók/szűkítve vannak. |
+| **P0** | Felhasználó/szerepkör CRUD | Az `addUser`, `updateUser`, `deleteUser`, `addRole`, `updateRole`, `deleteRole` műveletek nem ellenőrizték a `users.*` jogosultságokat; a szerepkör létrehozás/módosítás nem védte a rendszer szerepköröket. | Minden művelet a megfelelő `users.create/update/delete` joghoz kötött; Root szerepkör védett; duplikált felhasználó/szerepkör ID elutasítva; a beépített `user_root` és a saját fiók törlése tiltott. |
+| **P0** | UI hozzáférés | A Felhasználók & Jogosultságok fül, a Root-only Eseménynapló/Tombstone/Audit/Tuning fül, valamint egyes modulnézetek és műveletgombok jogosultság nélkül is elérhetők/elindíthatók voltak. | `SettingsDebugModal`: Felhasználók fül csak `isRootMode || users.read`; Eseménynapló, Tombstone purge, Audit, Tuning, séma/inspector/zustand Root-only. `App.tsx` modul-szintű olvasási gátak és átirányítás; `Header`, `Footer`, `FAB`, `InventoryView`, `FosterView`, `FosterDetailModal`, `DonationCampaignsView`, `DonationCampaignDetailModal` gombjai és modáljai `animal.*` / `health.*` / `tnr.*` / `finance.*` jogokhoz kötve; cat/event modálok létrehozás/módosítás ellenőrzése. |
+| **P0** | Dexie írási útvonalak | A közvetlen IndexedDB írások megkerülték az RBAC ellenőrzést; csak a UI rejtette a gombokat. | `src/lib/db.ts` Dexie `creating/updating/deleting` hookok táblázat→modul leképezéssel (`animal`, `health`, `tnr`, `finance`), engedély-ellenőrzéssel, toast + hiba dobással. Csak `syncStatus` frissítés kivétel; lágy törlés (`deletedAt` beírása) `*.delete` jogot követel. Root mód továbbra is bypass. |
+| **P0** | Rendszerírások | Szinkronizáció, backup visszaállítás és patch futtatás rendszer-szintű írásai RBAC alá estek, vagy ehhez globális bypass kellett volna. | `runAsSystem()` Dexie promise-zónával (`PSD`) izolálja a rendszerírásokat: `SyncService.syncPending/pullRemote`, `restoreBackupToLocalDB`, `pullSupabaseAndBackupToDrive`, `runPatchPlugin`, `softDelete` kaszkád és a Foster minta-seed. A zóna nem érinti a licenc zárolást, és a felhasználói műveletek saját zónájában továbbra is RBAC ellenőrzés fut. |
+| **P1** | `UserPermissionsManager.tsx` | A PIN nélküli (üres PINű) fiókok PIN nélkül átvehetők voltak, inaktív fiókok átválthatók, a PIN-próbálkozások korlátlanok voltak; a `users.*` privilegizált checkboxok nem-Root felhasználónál is aktívak. | Üres PIN esetén kötelező PIN-beállító modal (min. 4 karakter, megerősítés) nyílik; inaktív fiók nem váltható; 5 hibás PIN után a váltás megszakad; privilegizált `users.*` checkboxok nem-Root számára letiltottak; Root szerepkör/fiók rejtett és tiltott nem-Root számára; tömeges mód és canvas csak `users.update` joggal. |
+| **P1** | Friss telepítés & SQL | Gyári fiókok fix PIN-jei és az SQL Root seed fix PIN-je ismert belépést tett lehetővé. | `DEFAULT_USERS` PIN-ek üresek, SQL seed `pin_code = NULL`, patch fallback üres. FOSTER/VOLUNTEER leírások a tényleges jogosultsági mátrixhoz igazítva. |
+| **P2** | Licenc-változás reaktivitás | Licenc szint/állapot változásakor a `hasPermission()` alapú UI gombok nem frissültek azonnal. | `licenseRevision` store-verzió növelése a `LICENSE_STATUS_CHANGE_EVENT` hatására, így a boolean selectorok újraértékelődnek. |
+
+### Megmaradó kockázatok
+- A felhasználói fiókok, PIN-ek és a `currentUserId` kliensoldali `localStorage`-ban tárolódnak; fejlesztői eszközökkel történő manipuláció ellen a helyi, szerver nélküli mód nem nyújt kriptográfiai védelmet. A Supabase RLS házirendek biztosítják a felhőoldali jogosultság-érvényesítést.
+- A Root mód és a PIN-zárolás kliensoldali soft-védelem; éles, többfelhasználós használatnál a Supabase Auth/RLS és a szerveroldali hitelesítés az illetékes.

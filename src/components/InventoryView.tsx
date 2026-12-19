@@ -6,9 +6,14 @@ import { getInventorySourceLabel } from '../utils/inventoryUtils';
 import { InventoryFormModal } from './InventoryFormModal';
 import { CustomSelect } from './CustomSelect';
 import { softDelete } from '../utils/softDelete';
+import { useAppStore } from '../store/useAppStore';
 
 export const InventoryView: React.FC = () => {
   const inventoryItems = (useLiveQuery(() => db.inventory.toArray(), []) || []) as InventoryItem[];
+
+  const canCreateAnimal = useAppStore((s) => s.hasPermission('animal.create'));
+  const canUpdateAnimal = useAppStore((s) => s.hasPermission('animal.update'));
+  const canDeleteAnimal = useAppStore((s) => s.hasPermission('animal.delete'));
 
   const [directionFilter, setDirectionFilter] = useState<'all' | InventoryDirection>('all');
   const [sourceFilter, setSourceFilter] = useState<'all' | 'adomany_hozott' | 'adomany_gyujtott' | 'sajat_kor' | 'egyeb'>('all');
@@ -271,7 +276,7 @@ export const InventoryView: React.FC = () => {
   }, [inventoryItems, directionFilter, sourceFilter, categoryFilter, expiryFilter, searchQuery, sortBy]);
 
   const handleDelete = async (id?: number | string) => {
-    if (!id) return;
+    if (!id || !canDeleteAnimal) return;
     if (confirm('Biztosan törölni szeretné ezt a készlet tétel bejegyzést?')) {
       try {
         await softDelete('inventory', id);
@@ -282,12 +287,14 @@ export const InventoryView: React.FC = () => {
   };
 
   const handleOpenAdd = (dir: InventoryDirection) => {
+    if (!canCreateAnimal) return;
     setItemToEdit(null);
     setModalDefaultDirection(dir);
     setShowModal(true);
   };
 
   const handleOpenEdit = (item: InventoryItem) => {
+    if (!canUpdateAnimal) return;
     setItemToEdit(item);
     setShowModal(true);
   };
@@ -386,6 +393,7 @@ export const InventoryView: React.FC = () => {
               )}
             </button>
 
+            {canCreateAnimal && (
             <button
               onClick={() => handleOpenAdd('bejovo')}
               className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-emerald-950 font-black text-xs rounded-2xl shadow-lg transition flex items-center gap-2 cursor-pointer"
@@ -393,7 +401,9 @@ export const InventoryView: React.FC = () => {
               <span className="text-base">📥</span>
               <span>Bejövő Adomány / Vétel</span>
             </button>
+            )}
 
+            {canCreateAnimal && (
             <button
               onClick={() => handleOpenAdd('kimeno')}
               className="px-4 py-2.5 bg-blue-500 hover:bg-blue-400 text-blue-950 font-black text-xs rounded-2xl shadow-lg transition flex items-center gap-2 cursor-pointer"
@@ -401,6 +411,7 @@ export const InventoryView: React.FC = () => {
               <span className="text-base">📤</span>
               <span>Kimenő Kiadás</span>
             </button>
+            )}
           </div>
         </div>
       </div>
@@ -1150,6 +1161,7 @@ export const InventoryView: React.FC = () => {
                     </div>
 
                     <div className="flex items-center gap-1">
+                      {canUpdateAnimal && (
                       <button
                         onClick={() => handleOpenEdit(item)}
                         className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition cursor-pointer"
@@ -1157,6 +1169,8 @@ export const InventoryView: React.FC = () => {
                       >
                         ✏️
                       </button>
+                      )}
+                      {canDeleteAnimal && (
                       <button
                         onClick={() => handleDelete(item.id)}
                         className="p-2 text-rose-500 hover:text-rose-900 hover:bg-rose-50 rounded-xl transition cursor-pointer"
@@ -1164,6 +1178,7 @@ export const InventoryView: React.FC = () => {
                       >
                         🗑️
                       </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1240,6 +1255,7 @@ export const InventoryView: React.FC = () => {
                           </div>
                         </div>
 
+                        {canCreateAnimal && (
                         <button
                           onClick={() => {
                             setShowProcurementModal(false);
@@ -1249,6 +1265,7 @@ export const InventoryView: React.FC = () => {
                         >
                           + Bevételezés
                         </button>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -1270,7 +1287,7 @@ export const InventoryView: React.FC = () => {
       )}
 
       {/* Inventory Add/Edit Modal */}
-      {showModal && (
+      {showModal && ((itemToEdit && canUpdateAnimal) || (!itemToEdit && canCreateAnimal)) && (
         <InventoryFormModal
           itemToEdit={itemToEdit}
           defaultDirection={modalDefaultDirection}

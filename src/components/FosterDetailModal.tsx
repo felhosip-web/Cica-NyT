@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { db } from '../lib/db';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { FosterParent } from '../types';
+import { useAppStore } from '../store/useAppStore';
 
 interface FosterDetailModalProps {
   fosterId: string;
@@ -23,6 +24,9 @@ export const FosterDetailModal: React.FC<FosterDetailModalProps> = ({
   onOpenCatDetail,
 }) => {
   const [activeTab, setActiveTab] = useState<'cats' | 'calculator' | 'supplies' | 'expenses'>('cats');
+  const canCreateAnimal = useAppStore((s) => s.hasPermission('animal.create'));
+  const canUpdateAnimal = useAppStore((s) => s.hasPermission('animal.update'));
+  const canCreateFinance = useAppStore((s) => s.hasPermission('finance.create'));
 
   const foster = useLiveQuery(() => db.fosterParents.get(fosterId), [fosterId]);
   const assignedCats = useLiveQuery(() => db.cats.where('fosterId').equals(fosterId).toArray(), [fosterId]) || [];
@@ -67,12 +71,14 @@ export const FosterDetailModal: React.FC<FosterDetailModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
+            {canUpdateAnimal && (
             <button
               onClick={() => onEdit(foster)}
               className="px-3 py-1.5 bg-white/20 hover:bg-white/30 text-white text-xs font-bold rounded-xl transition cursor-pointer"
             >
               ✏️ Szerkesztés
             </button>
+            )}
             <button
               onClick={onClose}
               className="w-8 h-8 rounded-full bg-white/20 hover:bg-white/30 flex items-center justify-center text-white font-bold transition cursor-pointer"
@@ -169,12 +175,14 @@ export const FosterDetailModal: React.FC<FosterDetailModalProps> = ({
                 <h3 className="font-extrabold text-xs text-gray-700 uppercase tracking-wider">
                   Gondozott cicák nála ({catCount})
                 </h3>
+                {canUpdateAnimal && (
                 <button
                   onClick={onOpenAssignCat}
                   className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1"
                 >
                   <span>➕ Cica áthelyezése</span>
                 </button>
+                )}
               </div>
 
               {assignedCats.length === 0 ? (
@@ -245,12 +253,14 @@ export const FosterDetailModal: React.FC<FosterDetailModalProps> = ({
               )}
 
               <div className="pt-2 flex justify-end">
+                {canCreateAnimal && (
                 <button
                   onClick={onOpenSupplyModal}
                   className="px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-600 text-white rounded-xl text-xs font-extrabold shadow-sm transition hover:from-amber-600 hover:to-orange-700 cursor-pointer"
                 >
                   🥫 Táp / Alom Csomag Kiadása ➔
                 </button>
+                )}
               </div>
             </div>
           )}
@@ -262,12 +272,14 @@ export const FosterDetailModal: React.FC<FosterDetailModalProps> = ({
                 <h3 className="font-extrabold text-xs text-gray-700 uppercase tracking-wider">
                   Kiadott csomagok és támogatások
                 </h3>
+                {canCreateAnimal && (
                 <button
                   onClick={onOpenSupplyModal}
                   className="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1"
                 >
                   <span>➕ Csomag kiadása</span>
                 </button>
+                )}
               </div>
 
               {supplies.length === 0 ? (
@@ -303,12 +315,14 @@ export const FosterDetailModal: React.FC<FosterDetailModalProps> = ({
                 <h3 className="font-extrabold text-xs text-gray-700 uppercase tracking-wider">
                   Befogadóhoz tartozó költségek
                 </h3>
+                {canCreateFinance && (
                 <button
                   onClick={onOpenExpenseModal}
                   className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer flex items-center gap-1"
                 >
                   <span>➕ Költség rögzítése</span>
                 </button>
+                )}
               </div>
 
               {expenses.length === 0 ? (

@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.34.2] - 2026-12-19
+
+### Fixed & Security / Javítva és Biztonság
+- **🔐 Licencgenerátor megerősítése (`license-generator/index.js`)**:
+  - A salt-feloldás a klienssel egyezően a `VITE_LICENSE_SECRET`-et részesíti előnyben; eltérő `LICENSE_SECRET` esetén figyelmeztet, ütközés esetén hibával leáll.
+  - Szigorú `COUNT` validáció (pozitív egész szám, max. 10000), torzításmentes rejection-sampling payload generálás.
+  - A `ROOT` és `SERVICE` kulcsok generálásához kötelező a `--allow-privileged` kapcsoló.
+  - Új kompatibilitási tesztcsomag (`npm run test:license-generator`, 8 teszt).
+- **🏷️ Licenc szintek tényleges érvényesítése (`src/lib/licenseTiers.ts`)**:
+  - `TRIAL` csak olvasási hozzáférés (állat/egészségügy/TNR), `BASIC` állat/egészségügy R/C/U + TNR R/C + pénzügy R, `FULL` szerepkör szerinti teljes hozzáférés, `ROOT` teljes hozzáférés + Root belépés, `SERVICE` csak ideiglenes Root kód és nem tárolható licencként.
+  - A licenc-kapacitások csak szűkítik a szerepkör jogosultságait, sosem adnak új jogot; Root mód továbbra is megkerüli az RBAC és licenc korlátokat.
+  - Zárolt/hiányzó licencnél az olvasás megmarad, az írás blokkolt; a `SERVICE` kód mentése és érvényes licencként kezelése elutasított.
+- **👑 Root belépés és PIN-kezelés**:
+  - A `RootAuthModal` a Root fiók tárolt PIN-jét ellenőrzi a hardcode-olt `1342` helyett, elfogadja a `ROOT` licenckulcsot és az egyszer használatos `SERVICE` kódot; 5 sikertelen próbálkozás után 5 perces zárolás.
+  - Friss telepítésnél a gyári fiókok PIN nélkül jönnek létre; az SQL seed Root PIN `NULL`, a patch fallback üres. Üres PINű fiók átvétele előtt kötelező PIN-beállítás; inaktív fiók nem váltható; 5 hibás PIN után a váltás megszakad.
+- **🛡️ RBAC és Root eszkaláció-védelem**:
+  - Ismeretlen/inaktív felhasználó mindig beépített GUEST olvasási jogot kap (licenc-kapacitásokkal szűkítve), sosem teljes jogot.
+  - Nem-Root nem oszthat ki `root` szerepkört, nem módosíthat/törölhet Root fiókot vagy szerepkört, és nem adhat `users.*` / `canManageUsers` / `canManageSettings` privilegizált felülbírálást. A Root fiók nem deaktiválható, szerepköre nem változtatható, nem törölhető.
+  - Felhasználó- és szerepkör-CRUD műveletek `users.*` jogosultság-ellenőrzése; duplikált ID-k elutasítása; saját aktív fiók törlésének tiltása.
+- **🚧 Modul-szintű UI és Dexie RBAC gátak**:
+  - `App.tsx` olvasási jog szerinti modul-átirányítás és cat/event modál gátak; `Header`, `Footer`, `FAB`, `InventoryView`, `FosterView`, `FosterDetailModal`, `DonationCampaignsView`, `DonationCampaignDetailModal` műveletgombjainak és modáljainak jogosultság-kötése.
+  - `SettingsDebugModal` Felhasználók fül csak `users.read` vagy Root mód esetén; Eseménynapló, Tombstone purge, Audit és Tuning Root-only.
+  - Dexie `creating/updating/deleting` hookok táblázat→modul RBAC ellenőrzéssel; lágy törlés `*.delete` jogot követel; rendszerírások (`runAsSystem` Dexie promise-zónával) izoláltan bypassolják csak az RBAC-t, a licenc zárolást nem.
+  - `UserPermissionsManager` privilegizált `users.*` checkboxok nem-Root számára letiltva; tömeges mód/canvas csak `users.update` joggal.
+- **📚 Dokumentáció**: `docs/LICENSE_AUDIT.md` és `docs/RBAC_AUDIT.md` kiegészítve a v2.34.2 audit megállapításokkal és javításokkal; verziószám és PWA cache szinkronizálva.
+
 ## [2.34.1] - 2026-10-12
 
 ### Fixed & Improved / Javítva és Fejlesztve

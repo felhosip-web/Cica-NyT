@@ -2,6 +2,7 @@ import { db } from '../lib/db';
 import { logEvent } from './eventLog';
 import { syncService } from '../services/sync-service';
 import { useAppStore } from '../store/useAppStore';
+import { runAsSystem } from '../lib/rbacContext';
 
 export interface UserInfo {
   id?: string;
@@ -88,47 +89,51 @@ export async function softDelete(
 
     await table.put(updatedItem);
 
-    // Cascading soft deletes
-    if (tableName === 'cats') {
-      // Soft-delete associated events
-      const relatedEvents = await db.events.where('catId').equals(id).toArray();
-      for (const ev of relatedEvents) {
-        if (!ev.deletedAt) {
-          await db.events.put({
-            ...ev,
-            deletedAt: now,
-            deletedBy: deletedByStr,
-            syncStatus: 'pending',
-            updatedAt: now
-          });
+    // Cascading soft deletes are a system side effect of the already-authorized
+    // primary delete above; scope them as system writes so a role that may delete
+    // a cat/campaign is not blocked mid-cascade by unrelated related-table rights.
+    await runAsSystem(async () => {
+      if (tableName === 'cats') {
+        // Soft-delete associated events
+        const relatedEvents = await db.events.where('catId').equals(id).toArray();
+        for (const ev of relatedEvents) {
+          if (!ev.deletedAt) {
+            await db.events.put({
+              ...ev,
+              deletedAt: now,
+              deletedBy: deletedByStr,
+              syncStatus: 'pending',
+              updatedAt: now
+            });
+          }
         }
-      }
 
-      // Soft-delete associated weights if table supports it
-      if (db.table('cat_weights')) {
-        const weights = await db.table('cat_weights').where('catId').equals(String(id)).toArray().catch(() => []);
-        for (const w of weights) {
-          await db.table('cat_weights').put({
-            ...w,
-            deletedAt: now,
-            deletedBy: deletedByStr,
-            syncStatus: 'pending'
-          }).catch(() => {});
+        // Soft-delete associated weights if table supports it
+        if (db.table('cat_weights')) {
+          const weights = await db.table('cat_weights').where('catId').equals(String(id)).toArray().catch(() => []);
+          for (const w of weights) {
+            await db.table('cat_weights').put({
+              ...w,
+              deletedAt: now,
+              deletedBy: deletedByStr,
+              syncStatus: 'pending'
+            }).catch(() => {});
+          }
+        }
+      } else if (tableName === 'donationCampaigns') {
+        const campaignItems = await db.table('donationCampaignItems').where('campaignId').equals(id).toArray().catch(() => []);
+        for (const item of campaignItems) {
+          if (!item.deletedAt) {
+            await db.table('donationCampaignItems').put({
+              ...item,
+              deletedAt: now,
+              deletedBy: deletedByStr,
+              syncStatus: 'pending'
+            });
+          }
         }
       }
-    } else if (tableName === 'donationCampaigns') {
-      const campaignItems = await db.table('donationCampaignItems').where('campaignId').equals(id).toArray().catch(() => []);
-      for (const item of campaignItems) {
-        if (!item.deletedAt) {
-          await db.table('donationCampaignItems').put({
-            ...item,
-            deletedAt: now,
-            deletedBy: deletedByStr,
-            syncStatus: 'pending'
-          });
-        }
-      }
-    }
+    });
 
     // Log audit event
     const tableMeta = TABLE_CATEGORY_MAP[tableName] || {

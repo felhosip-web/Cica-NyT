@@ -64,6 +64,9 @@ export const SettingsDebugModal: React.FC<SettingsDebugModalProps> = ({
     setFooterMode,
   } = useAppStore();
 
+  const canReadUsers = useAppStore((s) => s.hasPermission('users.read'));
+  const canAccessUsersTab = isRootMode || canReadUsers;
+
   const [activeTab, setActiveTab] = useState<'general' | 'health_audit' | 'license' | 'notifications' | 'google_drive' | 'auto_backup' | 'local_mirror' | 'patch' | 'pwa' | 'users' | 'supabase_rbac' | 'zustand' | 'schema' | 'inspector' | 'tuning' | 'audit' | 'event_log' | 'tombstones'>(
     isRootMode ? 'users' : 'general'
   );
@@ -916,16 +919,18 @@ export const SettingsDebugModal: React.FC<SettingsDebugModalProps> = ({
             🧩 Patch Upgrade & Verzió
           </button>
 
-          <button
-            onClick={() => setActiveTab('users')}
-            className={`py-2.5 px-3.5 font-extrabold border-b-2 transition whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1.5 text-xs sm:text-sm ${
-              activeTab === 'users'
-                ? 'border-purple-600 text-purple-600 font-black'
-                : 'border-transparent text-gray-600 hover:text-gray-900'
-            }`}
-          >
-            👥 Felhasználók & Jogosultságok
-          </button>
+          {canAccessUsersTab && (
+            <button
+              onClick={() => setActiveTab('users')}
+              className={`py-2.5 px-3.5 font-extrabold border-b-2 transition whitespace-nowrap cursor-pointer shrink-0 flex items-center gap-1.5 text-xs sm:text-sm ${
+                activeTab === 'users'
+                  ? 'border-purple-600 text-purple-600 font-black'
+                  : 'border-transparent text-gray-600 hover:text-gray-900'
+              }`}
+            >
+              👥 Felhasználók & Jogosultságok
+            </button>
+          )}
 
           <button
             onClick={() => setActiveTab('supabase_rbac')}
@@ -1051,30 +1056,8 @@ export const SettingsDebugModal: React.FC<SettingsDebugModalProps> = ({
           {/* TAB: Patch Upgrade & Version Tracking */}
           {activeTab === 'patch' && <PatchUpgradeSection />}
 
-          {/* TAB: Multi-User & Permissions */}
-          {activeTab === 'users' && (
-            isRootMode ? (
-              <UserPermissionsManager />
-            ) : (
-              <div className="p-5 bg-purple-950 text-purple-100 rounded-2xl border border-purple-800 space-y-4 text-center my-4">
-                <div className="w-12 h-12 bg-purple-900/80 rounded-2xl flex items-center justify-center mx-auto text-2xl border border-purple-700">
-                  🔑
-                </div>
-                <div>
-                  <h4 className="text-sm font-black text-white">Root Szintű Hozzáférés Szükséges</h4>
-                  <p className="text-xs text-purple-200 mt-1 max-w-md mx-auto leading-relaxed">
-                    A felhasználói fiókok, szerepkörök (ROOT, OWNER, STAFF, FOSTER, VOLUNTEER, GUEST) és egyedi jogosultságok kezelése kizárólag <span className="font-bold underline text-pink-300">ROOT szintű</span> belépéssel érhető el.
-                  </p>
-                </div>
-                <button
-                  onClick={onOpenRootAuth}
-                  className="px-5 py-2.5 bg-gradient-to-r from-pink-600 to-purple-600 hover:from-pink-500 hover:to-purple-500 text-white font-extrabold text-xs rounded-xl shadow-lg transition cursor-pointer"
-                >
-                  🔑 Root Belépés Aktiválása
-                </button>
-              </div>
-            )
-          )}
+          {/* TAB: Multi-User & Permissions (users.read, or Root Mode bypass) */}
+          {activeTab === 'users' && canAccessUsersTab && <UserPermissionsManager />}
 
           {/* TAB: Supabase RBAC Viewer */}
           {activeTab === 'supabase_rbac' && <SupabaseRbacSection />}
@@ -1082,7 +1065,7 @@ export const SettingsDebugModal: React.FC<SettingsDebugModalProps> = ({
           {/* TAB: Event Log Viewer (Root Only) */}
           {activeTab === 'tombstones' && isRootMode && <TombstonePurgePanel />}
 
-          {activeTab === 'event_log' && <EventLogSection />}
+          {activeTab === 'event_log' && isRootMode && <EventLogSection />}
 
           {/* TAB: Audit Event Inspector */}
           {activeTab === 'audit' && isRootMode && <AuditEventInspector />}

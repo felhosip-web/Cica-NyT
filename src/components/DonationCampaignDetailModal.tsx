@@ -25,6 +25,7 @@ import { db } from '../lib/db';
 import { softDelete } from '../utils/softDelete';
 import { syncService } from '../services/sync-service';
 import { CustomSelect } from './CustomSelect';
+import { useAppStore } from '../store/useAppStore';
 
 interface DonationCampaignDetailModalProps {
   isOpen: boolean;
@@ -42,6 +43,11 @@ export const DonationCampaignDetailModal: React.FC<DonationCampaignDetailModalPr
   const [items, setItems] = useState<DonationCampaignItem[]>([]);
   const [showItemForm, setShowItemForm] = useState(false);
   const [editingItem, setEditingItem] = useState<DonationCampaignItem | null>(null);
+
+  const canCreateFinance = useAppStore((s) => s.hasPermission('finance.create'));
+  const canUpdateFinance = useAppStore((s) => s.hasPermission('finance.update'));
+  const canDeleteFinance = useAppStore((s) => s.hasPermission('finance.delete'));
+  const canCreateAnimal = useAppStore((s) => s.hasPermission('animal.create'));
 
   // Form states for campaign item
   const [category, setCategory] = useState<CampaignItemCategory>('szaraz_tap');
@@ -104,6 +110,8 @@ export const DonationCampaignDetailModal: React.FC<DonationCampaignDetailModalPr
   });
 
   const handleOpenItemForm = (item?: DonationCampaignItem) => {
+    if (item && !canUpdateFinance) return;
+    if (!item && !canCreateFinance) return;
     if (item) {
       setEditingItem(item);
       setCategory(item.category);
@@ -124,6 +132,7 @@ export const DonationCampaignDetailModal: React.FC<DonationCampaignDetailModalPr
 
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
+    if ((editingItem && !canUpdateFinance) || (!editingItem && !canCreateFinance)) return;
     if (!quantity || Number(quantity) <= 0) {
       alert('Kérjük, adjon meg érvényes mennyiséget!');
       return;
@@ -158,6 +167,7 @@ export const DonationCampaignDetailModal: React.FC<DonationCampaignDetailModalPr
   };
 
   const handleDeleteItem = async (itemId: number | string) => {
+    if (!canDeleteFinance) return;
     if (!confirm('Biztosan törölni szeretné ezt a tételt?')) return;
     try {
       await softDelete('donationCampaignItems', itemId);
@@ -168,6 +178,7 @@ export const DonationCampaignDetailModal: React.FC<DonationCampaignDetailModalPr
   };
 
   const handleConvertToInventory = async () => {
+    if (!canCreateAnimal || !canUpdateFinance) return;
     if (items.length === 0) {
       alert('Az akcióhoz még nem rögzítettek gyűjtött tételeket!');
       return;
@@ -382,7 +393,7 @@ export const DonationCampaignDetailModal: React.FC<DonationCampaignDetailModalPr
               📋 Gyűjtött tételek ({items.length} db)
             </h3>
             <div className="flex items-center gap-2">
-              {!campaign.inventoryConverted && (
+              {!campaign.inventoryConverted && canCreateAnimal && canUpdateFinance && (
                 <button
                   onClick={handleConvertToInventory}
                   className="px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors flex items-center gap-1.5 shadow-sm"
@@ -390,17 +401,19 @@ export const DonationCampaignDetailModal: React.FC<DonationCampaignDetailModalPr
                   <PackageCheck className="w-4 h-4" /> Készletbe vezetés
                 </button>
               )}
+              {canCreateFinance && (
               <button
                 onClick={() => handleOpenItemForm()}
                 className="px-3 py-1.5 text-xs font-semibold text-white bg-pink-600 hover:bg-pink-700 rounded-xl shadow-md shadow-pink-500/20 transition-all flex items-center gap-1"
               >
                 <Plus className="w-4 h-4" /> Új tétel
               </button>
+              )}
             </div>
           </div>
 
           {/* Add / Edit Item Inline Modal Form */}
-          {showItemForm && (
+          {showItemForm && ((editingItem && canUpdateFinance) || (!editingItem && canCreateFinance)) && (
             <form
               onSubmit={handleSaveItem}
               className="p-4 bg-pink-50/70 dark:bg-slate-700/60 rounded-2xl border border-pink-200 dark:border-slate-600 space-y-3"
@@ -546,6 +559,7 @@ export const DonationCampaignDetailModal: React.FC<DonationCampaignDetailModalPr
                       </td>
                       <td className="px-4 py-2.5 text-right">
                         <div className="flex items-center justify-end gap-1">
+                          {canUpdateFinance && (
                           <button
                             onClick={() => handleOpenItemForm(item)}
                             className="p-1 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-600 text-slate-600 dark:text-slate-300 transition-colors"
@@ -553,6 +567,8 @@ export const DonationCampaignDetailModal: React.FC<DonationCampaignDetailModalPr
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
+                          )}
+                          {canDeleteFinance && (
                           <button
                             onClick={() => handleDeleteItem(item.id!)}
                             className="p-1 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-900/40 text-rose-600 dark:text-rose-400 transition-colors"
@@ -560,6 +576,7 @@ export const DonationCampaignDetailModal: React.FC<DonationCampaignDetailModalPr
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
+                          )}
                         </div>
                       </td>
                     </tr>

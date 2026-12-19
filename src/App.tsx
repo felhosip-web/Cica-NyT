@@ -35,6 +35,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { useLicenseStore } from './store/useLicenseStore';
 import { useAppStore } from './store/useAppStore';
 import { useUIStore } from './store/useUIStore';
+import type { TabType } from './store/useUIStore';
 import { initAutoBackupScheduler } from './services/autoBackupEngine';
 import { checkAndRunAutoMirror } from './services/localMirrorService';
 import { logEvent } from './utils/eventLog';
@@ -117,6 +118,36 @@ export default function App() {
     setIsRootMode(false);
   };
 
+  // Module-level read guards: hide/redirect tabs the current user cannot read.
+  const canReadAnimals = useAppStore((s) => s.hasPermission('animal.read'));
+  const canReadHealth = useAppStore((s) => s.hasPermission('health.read'));
+  const canReadTnr = useAppStore((s) => s.hasPermission('tnr.read'));
+  const canReadFinance = useAppStore((s) => s.hasPermission('finance.read'));
+  const canCreateAnimal = useAppStore((s) => s.hasPermission('animal.create'));
+  const canUpdateAnimal = useAppStore((s) => s.hasPermission('animal.update'));
+  const canCreateHealth = useAppStore((s) => s.hasPermission('health.create'));
+  const canUpdateHealth = useAppStore((s) => s.hasPermission('health.update'));
+
+  const tabAllowed: Record<TabType, boolean> = {
+    animals: canReadAnimals,
+    events: canReadHealth,
+    calendar: canReadHealth,
+    tnr: canReadTnr,
+    foster: canReadAnimals,
+    inventory: canReadAnimals,
+    donation: canReadFinance,
+    finance: canReadFinance,
+    stats: canReadAnimals,
+  };
+
+  useEffect(() => {
+    if (!tabAllowed[activeTab]) {
+      const orderedTabs: TabType[] = ['animals', 'events', 'calendar', 'tnr', 'finance', 'foster', 'inventory', 'donation', 'stats'];
+      const firstAllowed = orderedTabs.find((tab) => tabAllowed[tab]);
+      if (firstAllowed) setActiveTab(firstAllowed);
+    }
+  }, [activeTab, canReadAnimals, canReadHealth, canReadTnr, canReadFinance, setActiveTab]);
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800 pb-28 sm:pb-24 font-sans overflow-x-clip max-w-full">
       {/* First-launch mandatory license acceptance modal */}
@@ -162,7 +193,7 @@ export default function App() {
         <VaccinationAlertBanner onOpenEvents={() => setActiveTab('events')} />
 
         {/* Tab 1: Animals */}
-        {activeTab === 'animals' && (
+        {activeTab === 'animals' && tabAllowed.animals && (
           <ErrorBoundary fallbackTitle="Hiba a Macskák nézetben">
             <CatList
               onOpenDetail={(catId) => setSelectedCatId(catId)}
@@ -173,7 +204,7 @@ export default function App() {
         )}
 
         {/* Tab 2: Events List */}
-        {activeTab === 'events' && (
+        {activeTab === 'events' && tabAllowed.events && (
           <ErrorBoundary fallbackTitle="Hiba az Események nézetben">
             <EventsListView
               onOpenEventModal={(eventId) => openEventModal(eventId || 'new', 'general')}
@@ -183,7 +214,7 @@ export default function App() {
         )}
 
         {/* Tab 3: Calendar View */}
-        {activeTab === 'calendar' && (
+        {activeTab === 'calendar' && tabAllowed.calendar && (
           <ErrorBoundary fallbackTitle="Hiba a Naptár nézetben">
             <CalendarView
               onOpenEventModal={(eventId) => openEventModal(eventId || 'new', 'general')}
@@ -193,42 +224,42 @@ export default function App() {
         )}
 
         {/* Tab 4: TNR */}
-        {activeTab === 'tnr' && (
+        {activeTab === 'tnr' && tabAllowed.tnr && (
           <ErrorBoundary fallbackTitle="Hiba a TNR nézetben">
             <TnrView />
           </ErrorBoundary>
         )}
 
         {/* Tab 5: Foster / Ideiglenes Befogadók */}
-        {activeTab === 'foster' && (
+        {activeTab === 'foster' && tabAllowed.foster && (
           <ErrorBoundary fallbackTitle="Hiba a Befogadó nézetben">
             <FosterView onOpenCatDetail={(catId) => setSelectedCatId(catId)} />
           </ErrorBoundary>
         )}
 
         {/* Tab 6: Inventory / Alom és Táp Készlet */}
-        {activeTab === 'inventory' && (
+        {activeTab === 'inventory' && tabAllowed.inventory && (
           <ErrorBoundary fallbackTitle="Hiba a Raktár nézetben">
             <InventoryView />
           </ErrorBoundary>
         )}
 
         {/* Tab 7: Donation Campaigns / Adománygyűjtő Akciók */}
-        {activeTab === 'donation' && (
+        {activeTab === 'donation' && tabAllowed.donation && (
           <ErrorBoundary fallbackTitle="Hiba az Adománygyűjtő nézetben">
             <DonationCampaignsView />
           </ErrorBoundary>
         )}
 
         {/* Tab 8: Finance / Pénzügyi Kezelés */}
-        {activeTab === 'finance' && (
+        {activeTab === 'finance' && tabAllowed.finance && (
           <ErrorBoundary fallbackTitle="Hiba a Pénzügyek nézetben">
             <FinanceView />
           </ErrorBoundary>
         )}
 
         {/* Tab 8: Stats */}
-        {activeTab === 'stats' && (
+        {activeTab === 'stats' && tabAllowed.stats && (
           <ErrorBoundary fallbackTitle="Hiba a Statisztika nézetben">
             <StatsView
               onOpenUiCustomization={() => setShowUiCustomization(true)}
@@ -276,7 +307,7 @@ export default function App() {
       )}
 
       {/* Cat Form Modal (Add/Edit) */}
-      {catToEdit && (
+      {catToEdit && ((catToEdit === 'new' && canCreateAnimal) || (catToEdit !== 'new' && canUpdateAnimal)) && (
         <CatFormModal
           catToEdit={catToEdit === 'new' ? null : catToEdit}
           onClose={() => setCatToEdit(null)}
@@ -285,7 +316,7 @@ export default function App() {
       )}
 
       {/* Event Form Modal (Add/Edit) */}
-      {eventToEditId && (
+      {eventToEditId && ((eventToEditId === 'new' && canCreateHealth) || (eventToEditId !== 'new' && canUpdateHealth)) && (
         <EventFormModal
           eventId={eventToEditId === 'new' ? null : eventToEditId}
           initialCatId={eventInitialCatId}

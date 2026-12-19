@@ -63,6 +63,13 @@ export const getLicenseStatus = (): LicenseState => {
     return { status: 'locked', key, tier: null, lastCheck, daysRemainingInGrace: null };
   }
 
+  // SERVICE codes are temporary, single-use Root auth codes and must never
+  // behave as a stored license. If one was written to storage manually, treat
+  // it as locked.
+  if (validation.tier === 'SERVICE') {
+    return { status: 'locked', key, tier: validation.tier, lastCheck, daysRemainingInGrace: null };
+  }
+
   if (timeSinceLastCheck > GRACE_PERIOD_MS) {
      return { status: 'locked', key, tier: validation.tier || null, lastCheck, daysRemainingInGrace: 0 };
   }
@@ -95,6 +102,12 @@ export const validateLicenseLocally = async (key: string): Promise<boolean> => {
 
   const validation = validateLicenseKey(key);
   if (!validation.valid) {
+    return false;
+  }
+
+  // A SERVICE code is only valid for temporary Root auth via RootAuthModal,
+  // never as a persistent application license.
+  if (validation.tier === 'SERVICE') {
     return false;
   }
 

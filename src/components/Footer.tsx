@@ -26,6 +26,14 @@ export const Footer: React.FC<FooterProps> = ({
   const { isRootMode, getCurrentUser, footerMode } = useAppStore();
   const currentUser = getCurrentUser();
 
+  const canReadAnimals = useAppStore((s) => s.hasPermission('animal.read'));
+  const canReadHealth = useAppStore((s) => s.hasPermission('health.read'));
+  const canReadTnr = useAppStore((s) => s.hasPermission('tnr.read'));
+  const canReadFinance = useAppStore((s) => s.hasPermission('finance.read'));
+  const canCreateAnimal = useAppStore((s) => s.hasPermission('animal.create'));
+  const canCreateHealth = useAppStore((s) => s.hasPermission('health.create'));
+  const canExportData = useAppStore((s) => s.hasPermission('canExportData'));
+
   // Live counters for system status indicator
   const catsCount = useLiveQuery(() => db.cats.filter((c: any) => !c.deletedAt).count(), []) || 0;
   const eventsCount = useLiveQuery(() => db.events.filter((e: any) => !e.deletedAt).count(), []) || 0;
@@ -89,6 +97,7 @@ export const Footer: React.FC<FooterProps> = ({
                   <span>🧭 Navigáció & Modulok</span>
                 </h4>
                 <ul className="space-y-1.5 text-xs font-medium">
+                  {canReadAnimals && (
                   <li>
                     <button
                       onClick={() => {
@@ -107,7 +116,9 @@ export const Footer: React.FC<FooterProps> = ({
                       </span>
                     </button>
                   </li>
+                  )}
 
+                  {canReadHealth && (
                   <li>
                     <button
                       onClick={() => {
@@ -126,7 +137,9 @@ export const Footer: React.FC<FooterProps> = ({
                       </span>
                     </button>
                   </li>
+                  )}
 
+                  {canReadHealth && (
                   <li>
                     <button
                       onClick={() => {
@@ -147,7 +160,9 @@ export const Footer: React.FC<FooterProps> = ({
                       )}
                     </button>
                   </li>
+                  )}
 
+                  {canReadTnr && (
                   <li>
                     <button
                       onClick={() => {
@@ -166,7 +181,9 @@ export const Footer: React.FC<FooterProps> = ({
                       </span>
                     </button>
                   </li>
+                  )}
 
+                  {canReadAnimals && (
                   <li>
                     <button
                       onClick={() => {
@@ -185,7 +202,9 @@ export const Footer: React.FC<FooterProps> = ({
                       </span>
                     </button>
                   </li>
+                  )}
 
+                  {canReadFinance && (
                   <li>
                     <button
                       onClick={() => {
@@ -204,7 +223,9 @@ export const Footer: React.FC<FooterProps> = ({
                       </span>
                     </button>
                   </li>
+                  )}
 
+                  {canReadAnimals && (
                   <li>
                     <button
                       onClick={() => {
@@ -220,6 +241,7 @@ export const Footer: React.FC<FooterProps> = ({
                       <span className="flex items-center gap-2">📊 Statisztika & Riportok</span>
                     </button>
                   </li>
+                  )}
                 </ul>
               </div>
 
@@ -229,29 +251,35 @@ export const Footer: React.FC<FooterProps> = ({
                   <span>⚡ Munkatársi Eszközök</span>
                 </h4>
                 <div className="space-y-2 text-xs">
-                  <button
-                    onClick={onAddCat}
-                    className="w-full text-left p-2 rounded-xl bg-gray-800/60 hover:bg-gray-800 border border-gray-700/60 text-gray-200 transition flex items-center justify-between cursor-pointer"
-                  >
-                    <span className="font-bold">➕ Új Cica Befogadása</span>
-                    <span className="text-gray-400 font-mono">🐱</span>
-                  </button>
+                  {canCreateAnimal && (
+                    <button
+                      onClick={onAddCat}
+                      className="w-full text-left p-2 rounded-xl bg-gray-800/60 hover:bg-gray-800 border border-gray-700/60 text-gray-200 transition flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="font-bold">➕ Új Cica Befogadása</span>
+                      <span className="text-gray-400 font-mono">🐱</span>
+                    </button>
+                  )}
 
-                  <button
-                    onClick={onAddEvent}
-                    className="w-full text-left p-2 rounded-xl bg-gray-800/60 hover:bg-gray-800 border border-gray-700/60 text-gray-200 transition flex items-center justify-between cursor-pointer"
-                  >
-                    <span className="font-bold">💉 Esemény / Oltás Rögzítés</span>
-                    <span className="text-gray-400 font-mono">🩺</span>
-                  </button>
+                  {canCreateHealth && (
+                    <button
+                      onClick={onAddEvent}
+                      className="w-full text-left p-2 rounded-xl bg-gray-800/60 hover:bg-gray-800 border border-gray-700/60 text-gray-200 transition flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="font-bold">💉 Esemény / Oltás Rögzítés</span>
+                      <span className="text-gray-400 font-mono">🩺</span>
+                    </button>
+                  )}
 
-                  <button
-                    onClick={onOpenPdfReports}
-                    className="w-full text-left p-2 rounded-xl bg-gray-800/60 hover:bg-gray-800 border border-gray-700/60 text-gray-200 transition flex items-center justify-between cursor-pointer"
-                  >
-                    <span className="font-bold">📄 PDF Riport Generálás</span>
-                    <span className="text-gray-400 font-mono">📑</span>
-                  </button>
+                  {canExportData && (
+                    <button
+                      onClick={onOpenPdfReports}
+                      className="w-full text-left p-2 rounded-xl bg-gray-800/60 hover:bg-gray-800 border border-gray-700/60 text-gray-200 transition flex items-center justify-between cursor-pointer"
+                    >
+                      <span className="font-bold">📄 PDF Riport Generálás</span>
+                      <span className="text-gray-400 font-mono">📑</span>
+                    </button>
+                  )}
 
                   <button
                     onClick={onOpenHelp}
@@ -338,105 +366,119 @@ export const Footer: React.FC<FooterProps> = ({
       {showCompact && (
         <footer className="fixed bottom-0 left-0 right-0 z-30 bg-slate-950/95 backdrop-blur-md text-gray-200 border-t border-slate-800/80 px-2.5 sm:px-6 py-2.5 shadow-2xl transition-all pb-safe">
           <div className="max-w-7xl mx-auto flex items-center justify-between gap-2 sm:gap-4 text-xs">
-            {/* Left side: Live counters */}
+            {/* Left side: Live counters (only for readable modules) */}
             <div className="flex items-center gap-2 sm:gap-4 overflow-x-auto no-scrollbar font-bold text-gray-300 text-[11px] sm:text-xs">
-              <button
-                onClick={() => {
-                  setActiveTab('animals');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-lg transition cursor-pointer shrink-0 ${
-                  activeTab === 'animals'
-                    ? 'bg-pink-500/20 text-pink-300 font-extrabold border border-pink-500/40'
-                    : 'hover:bg-slate-800/70 text-gray-300 hover:text-white'
-                }`}
-                title="Gondozott állatok megtekintése"
-              >
-                <span>🐱 Állatok:</span>
-                <span className="bg-pink-950/90 text-pink-300 border border-pink-800/80 px-2 py-0.5 rounded-full text-[10px] font-black">
-                  {catsCount}
-                </span>
-              </button>
+              {canReadAnimals && (
+                <>
+                  <button
+                    onClick={() => {
+                      setActiveTab('animals');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded-lg transition cursor-pointer shrink-0 ${
+                      activeTab === 'animals'
+                        ? 'bg-pink-500/20 text-pink-300 font-extrabold border border-pink-500/40'
+                        : 'hover:bg-slate-800/70 text-gray-300 hover:text-white'
+                    }`}
+                    title="Gondozott állatok megtekintése"
+                  >
+                    <span>🐱 Állatok:</span>
+                    <span className="bg-pink-950/90 text-pink-300 border border-pink-800/80 px-2 py-0.5 rounded-full text-[10px] font-black">
+                      {catsCount}
+                    </span>
+                  </button>
+                  <span className="text-slate-700 font-normal shrink-0">•</span>
+                </>
+              )}
 
-              <span className="text-slate-700 font-normal shrink-0">•</span>
+              {canReadTnr && (
+                <>
+                  <button
+                    onClick={() => {
+                      setActiveTab('tnr');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded-lg transition cursor-pointer shrink-0 ${
+                      activeTab === 'tnr'
+                        ? 'bg-rose-500/20 text-rose-300 font-extrabold border border-rose-500/40'
+                        : 'hover:bg-slate-800/70 text-gray-300 hover:text-white'
+                    }`}
+                    title="TNR akciók megtekintése"
+                  >
+                    <span>✂️ TNR:</span>
+                    <span className="bg-rose-950/90 text-rose-300 border border-rose-800/80 px-2 py-0.5 rounded-full text-[10px] font-black">
+                      {tnrCount}
+                    </span>
+                  </button>
+                  <span className="text-slate-700 font-normal shrink-0">•</span>
+                </>
+              )}
 
-              <button
-                onClick={() => {
-                  setActiveTab('tnr');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-lg transition cursor-pointer shrink-0 ${
-                  activeTab === 'tnr'
-                    ? 'bg-rose-500/20 text-rose-300 font-extrabold border border-rose-500/40'
-                    : 'hover:bg-slate-800/70 text-gray-300 hover:text-white'
-                }`}
-                title="TNR akciók megtekintése"
-              >
-                <span>✂️ TNR:</span>
-                <span className="bg-rose-950/90 text-rose-300 border border-rose-800/80 px-2 py-0.5 rounded-full text-[10px] font-black">
-                  {tnrCount}
-                </span>
-              </button>
+              {canReadAnimals && (
+                <>
+                  <button
+                    onClick={() => {
+                      setActiveTab('foster');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded-lg transition cursor-pointer shrink-0 ${
+                      activeTab === 'foster'
+                        ? 'bg-indigo-500/20 text-indigo-300 font-extrabold border border-indigo-500/40'
+                        : 'hover:bg-slate-800/70 text-gray-300 hover:text-white'
+                    }`}
+                    title="Ideiglenes befogadók megtekintése"
+                  >
+                    <span>🏡 Befogadók:</span>
+                    <span className="bg-indigo-950/90 text-indigo-300 border border-indigo-800/80 px-2 py-0.5 rounded-full text-[10px] font-black">
+                      {fosterCount}
+                    </span>
+                  </button>
+                  <span className="text-slate-700 font-normal shrink-0">•</span>
+                </>
+              )}
 
-              <span className="text-slate-700 font-normal shrink-0">•</span>
+              {canReadHealth && (
+                <>
+                  <button
+                    onClick={() => {
+                      setActiveTab('events');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className={`flex items-center gap-1.5 px-2 py-1 rounded-lg transition cursor-pointer shrink-0 ${
+                      activeTab === 'events'
+                        ? 'bg-purple-500/20 text-purple-300 font-extrabold border border-purple-500/40'
+                        : 'hover:bg-slate-800/70 text-gray-300 hover:text-white'
+                    }`}
+                    title="Események megtekintése"
+                  >
+                    <span>📅 Események:</span>
+                    <span className="bg-purple-950/90 text-purple-300 border border-purple-800/80 px-2 py-0.5 rounded-full text-[10px] font-black">
+                      {eventsCount}
+                    </span>
+                  </button>
+                  <span className="text-slate-700 font-normal shrink-0">•</span>
+                </>
+              )}
 
-              <button
-                onClick={() => {
-                  setActiveTab('foster');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-lg transition cursor-pointer shrink-0 ${
-                  activeTab === 'foster'
-                    ? 'bg-indigo-500/20 text-indigo-300 font-extrabold border border-indigo-500/40'
-                    : 'hover:bg-slate-800/70 text-gray-300 hover:text-white'
-                }`}
-                title="Ideiglenes befogadók megtekintése"
-              >
-                <span>🏡 Befogadók:</span>
-                <span className="bg-indigo-950/90 text-indigo-300 border border-indigo-800/80 px-2 py-0.5 rounded-full text-[10px] font-black">
-                  {fosterCount}
-                </span>
-              </button>
-
-              <span className="text-slate-700 font-normal shrink-0">•</span>
-
-              <button
-                onClick={() => {
-                  setActiveTab('events');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-lg transition cursor-pointer shrink-0 ${
-                  activeTab === 'events'
-                    ? 'bg-purple-500/20 text-purple-300 font-extrabold border border-purple-500/40'
-                    : 'hover:bg-slate-800/70 text-gray-300 hover:text-white'
-                }`}
-                title="Események megtekintése"
-              >
-                <span>📅 Események:</span>
-                <span className="bg-purple-950/90 text-purple-300 border border-purple-800/80 px-2 py-0.5 rounded-full text-[10px] font-black">
-                  {eventsCount}
-                </span>
-              </button>
-
-              <span className="text-slate-700 font-normal shrink-0">•</span>
-
-              <button
-                onClick={() => {
-                  setActiveTab('finance');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-lg transition cursor-pointer shrink-0 ${
-                  activeTab === 'finance'
-                    ? 'bg-emerald-500/20 text-emerald-300 font-extrabold border border-emerald-500/40'
-                    : 'hover:bg-slate-800/70 text-gray-300 hover:text-white'
-                }`}
-                title="Pénzügyi kezelés megtekintése"
-              >
-                <span>💳 Pénzügy:</span>
-                <span className="bg-emerald-950/90 text-emerald-300 border border-emerald-800/80 px-2 py-0.5 rounded-full text-[10px] font-black">
-                  {financesCount}
-                </span>
-              </button>
+              {canReadFinance && (
+                <button
+                  onClick={() => {
+                    setActiveTab('finance');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`flex items-center gap-1.5 px-2 py-1 rounded-lg transition cursor-pointer shrink-0 ${
+                    activeTab === 'finance'
+                      ? 'bg-emerald-500/20 text-emerald-300 font-extrabold border border-emerald-500/40'
+                      : 'hover:bg-slate-800/70 text-gray-300 hover:text-white'
+                  }`}
+                  title="Pénzügyi kezelés megtekintése"
+                >
+                  <span>💳 Pénzügy:</span>
+                  <span className="bg-emerald-950/90 text-emerald-300 border border-emerald-800/80 px-2 py-0.5 rounded-full text-[10px] font-black">
+                    {financesCount}
+                  </span>
+                </button>
+              )}
             </div>
 
             {/* Right side: Branding signature */}

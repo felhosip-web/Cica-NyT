@@ -7,6 +7,8 @@ import {
   DEFAULT_ROLES,
   DEFAULT_USERS,
 } from '../types';
+import { getLicenseStatus, LICENSE_STATUS_CHANGE_EVENT } from '../services/licenseService';
+import { applyLicenseCapabilities, resolveLicenseCapabilities } from '../lib/licenseTiers';
 
 export type ViewOverrideMode = 'auto' | 'mobile' | 'desktop';
 export type FooterStyleMode = 'compact' | 'full' | 'both';
@@ -376,6 +378,61 @@ const getInitialRoles = (): UserRole[] => {
   return DEFAULT_ROLES;
 };
 
+/**
+ * Fallback permissions for inactive/unknown users. Always derived from the
+ * built-in read-only GUEST role (never from editable store roles) so a modified
+ * role or corrupted currentUserId can never elevate an unknown account.
+ */
+const getGuestPermissions = (): UserPermissions => {
+  const guestRole = DEFAULT_ROLES.find((r) => r.id === 'guest');
+  return guestRole ? { ...guestRole.permissions } : {
+    'animal.read': true,
+    'animal.create': false,
+    'animal.update': false,
+    'animal.delete': false,
+    'health.read': true,
+    'health.create': false,
+    'health.update': false,
+    'health.delete': false,
+    'tnr.read': true,
+    'tnr.create': false,
+    'tnr.update': false,
+    'tnr.delete': false,
+    'finance.read': false,
+    'finance.create': false,
+    'finance.update': false,
+    'finance.delete': false,
+    'users.read': false,
+    'users.create': false,
+    'users.update': false,
+    'users.delete': false,
+    canAddCat: false,
+    canEditCat: false,
+    canDeleteCat: false,
+    canManageMedical: false,
+    canManageExpenses: false,
+    canExportData: false,
+    canManageSettings: false,
+    canManageUsers: false,
+    canManageTnr: false,
+  };
+};
+
+/**
+ * Prevents non-root actors from escalating privileges through per-user custom
+ * overrides (user management and settings access can only be granted by Root).
+ */
+const stripPrivilegedOverrides = (override: Partial<UserPermissions>): Partial<UserPermissions> => {
+  const sanitized: Partial<UserPermissions> = { ...override };
+  delete sanitized['users.read'];
+  delete sanitized['users.create'];
+  delete sanitized['users.update'];
+  delete sanitized['users.delete'];
+  sanitized.canManageUsers = false;
+  sanitized.canManageSettings = false;
+  return sanitized;
+};
+
 interface AppState {
   // Viewport & Device View
   viewportWidth: number;
@@ -444,6 +501,7 @@ interface AppState {
   resetNotificationSettings: () => void;
 
   // Multi-User Mode & Permissions State
+  licenseRevision: number;
   multiUserModeEnabled: boolean;
   users: UserAccount[];
   roles: UserRole[];
@@ -613,6 +671,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   // Multi-User Mode Initial State
+  licenseRevision: 0,
   multiUserModeEnabled: typeof localStorage !== 'undefined' ? localStorage.getItem('cica_multi_user_enabled') === 'true' : false,
   users: getInitialUsers(),
   roles: getInitialRoles(),
@@ -844,6 +903,15 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   setCurrentUserId: (id) => {
+    const target = get().users.find((u) => u.id === id);
+    if (!target) {
+      console.warn(`[RBAC] Ismeretlen felhasználó profilváltás: ${id}`);
+      return;
+    }
+    if (!target.active) {
+      console.warn(`[RBAC] Inaktív felhasználó nem váltható aktívvá: ${target.name}`);
+      return;
+    }
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem('cica_current_user_id', id);
     }
@@ -851,36 +919,186 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   addUser: (newUser) => {
-    const updated = [...get().users, newUser];
-    get().setUsers(updated);
+    const state = get();
+    const actor = state.users.find((u) => u.id === state.currentUserId);
+    const isRootActor = state.isRootMode || actor?.id === 'user_root' || actor?.roleId === 'root';
+    const permissions = state.getCurrentUserPermissions();
+
+    if (!permissions['users.create']) {
+      console.warn('[RBAC] Felhasználó létrehozása megtagadva: hiányzó users.create jogosultság.');
+      return;
+    }
+    if (newUser.id === 'user_root') {
+      console.warn('[RBAC] A beépített Root fiók azonosítója nem használható új felhasználóhoz.');
+      return;
+    }
+    if (state.users.some((u) => u.id === newUser.id)) {
+      console.warn(`[RBAC] Már létezik felhasználó ezzel az azonosítóval: ${newUser.id}`);
+      return;
+    }
+    if (newUser.roleId === 'root' && !isRootActor) {
+      console.warn('[RBAC] Root szerepkör kiosztása csak Root felhasználó számára engedélyezett.');
+      return;
+    }
+
+    const sanitizedUser: UserAccount = { ...newUser };
+    if (!isRootActor && sanitizedUser.customPermissionsOverride) {
+      sanitizedUser.customPermissionsOverride = stripPrivilegedOverrides(sanitizedUser.customPermissionsOverride);
+    }
+
+    const updated = [...state.users, sanitizedUser];
+    state.setUsers(updated);
   },
 
   updateUser: (id, updatedUser) => {
-    const updated = get().users.map((u) => (u.id === id ? { ...u, ...updatedUser } : u));
-    get().setUsers(updated);
+    const state = get();
+    const actor = state.users.find((u) => u.id === state.currentUserId);
+    const isRootActor = state.isRootMode || actor?.id === 'user_root' || actor?.roleId === 'root';
+    const permissions = state.getCurrentUserPermissions();
+    const target = state.users.find((u) => u.id === id);
+    if (!target) return;
+
+    if (!permissions['users.update']) {
+      console.warn('[RBAC] Felhasználó módosítása megtagadva: hiányzó users.update jogosultság.');
+      return;
+    }
+    if (!isRootActor && (target.id === 'user_root' || target.roleId === 'root')) {
+      console.warn('[RBAC] A Root fiók csak Root felhasználó által módosítható.');
+      return;
+    }
+
+    let patch: Partial<UserAccount> = { ...updatedUser };
+    // Never allow changing a user's primary key (e.g. hijacking user_root).
+    delete patch.id;
+
+    // Protect the built-in root account from losing root role or being deactivated/renamed by accident.
+    if (target.id === 'user_root') {
+      patch.roleId = 'root';
+      patch.active = true;
+    } else if (!isRootActor && patch.roleId === 'root') {
+      console.warn('[RBAC] Root szerepkör kiosztása csak Root felhasználó számára engedélyezett.');
+      return;
+    }
+
+    if (!isRootActor && patch.customPermissionsOverride) {
+      patch = {
+        ...patch,
+        customPermissionsOverride: stripPrivilegedOverrides(patch.customPermissionsOverride),
+      };
+    }
+
+    const updated = state.users.map((u) => (u.id === id ? { ...u, ...patch } : u));
+    state.setUsers(updated);
   },
 
   deleteUser: (id) => {
-    const updated = get().users.filter((u) => u.id !== id);
-    get().setUsers(updated);
-    if (get().currentUserId === id) {
-      get().setCurrentUserId('user_root');
+    const state = get();
+    const actor = state.users.find((u) => u.id === state.currentUserId);
+    const isRootActor = state.isRootMode || actor?.id === 'user_root' || actor?.roleId === 'root';
+    const permissions = state.getCurrentUserPermissions();
+    const target = state.users.find((u) => u.id === id);
+
+    if (!permissions['users.delete']) {
+      console.warn('[RBAC] Felhasználó törlése megtagadva: hiányzó users.delete jogosultság.');
+      return;
     }
+    if (id === 'user_root' || id === state.currentUserId) {
+      console.warn('[RBAC] A Root fiók és az aktív saját fiók nem törölhető.');
+      return;
+    }
+    if (!isRootActor && target?.roleId === 'root') {
+      console.warn('[RBAC] Root szerepkörű fiók csak Root felhasználó által törölhető.');
+      return;
+    }
+
+    const updated = state.users.filter((u) => u.id !== id);
+    state.setUsers(updated);
   },
 
   addRole: (newRole) => {
-    const updated = [...get().roles, newRole];
-    get().setRoles(updated);
+    const state = get();
+    const actor = state.users.find((u) => u.id === state.currentUserId);
+    const isRootActor = state.isRootMode || actor?.id === 'user_root' || actor?.roleId === 'root';
+    const permissions = state.getCurrentUserPermissions();
+
+    if (!permissions['users.update']) {
+      console.warn('[RBAC] Szerepkör létrehozása megtagadva: hiányzó users.update jogosultság.');
+      return;
+    }
+    if (newRole.id === 'root' && !isRootActor) {
+      console.warn('[RBAC] Root szerepkör létrehozása nem engedélyezett.');
+      return;
+    }
+    if (state.roles.some((r) => r.id === newRole.id)) {
+      console.warn(`[RBAC] Már létezik szerepkör ezzel az azonosítóval: ${newRole.id}`);
+      return;
+    }
+
+    let sanitizedRole = { ...newRole };
+    if (!isRootActor && sanitizedRole.permissions) {
+      sanitizedRole = {
+        ...sanitizedRole,
+        permissions: {
+          ...sanitizedRole.permissions,
+          'users.read': false,
+          'users.create': false,
+          'users.update': false,
+          'users.delete': false,
+          canManageUsers: false,
+          canManageSettings: false,
+        },
+      };
+    }
+
+    const updated = [...state.roles, sanitizedRole];
+    state.setRoles(updated);
   },
 
   updateRole: (id, updatedRole) => {
-    const updated = get().roles.map((r) => (r.id === id ? { ...r, ...updatedRole } : r));
-    get().setRoles(updated);
+    const state = get();
+    const actor = state.users.find((u) => u.id === state.currentUserId);
+    const isRootActor = state.isRootMode || actor?.id === 'user_root' || actor?.roleId === 'root';
+    const permissions = state.getCurrentUserPermissions();
+
+    if (!permissions['users.update']) {
+      console.warn('[RBAC] Szerepkör módosítása megtagadva: hiányzó users.update jogosultság.');
+      return;
+    }
+    if (id === 'root' && !isRootActor) {
+      console.warn('[RBAC] A Root szerepkör csak Root felhasználó által módosítható.');
+      return;
+    }
+
+    const existing = state.roles.find((r) => r.id === id);
+    let sanitizedUpdate = { ...updatedRole };
+    if (!isRootActor && sanitizedUpdate.permissions) {
+      const sanitizedPermissions = { ...sanitizedUpdate.permissions };
+      for (const key of ['users.read', 'users.create', 'users.update', 'users.delete'] as const) {
+        if (sanitizedPermissions[key] && !existing?.permissions?.[key]) {
+          sanitizedPermissions[key] = false;
+        }
+      }
+      for (const key of ['canManageUsers', 'canManageSettings'] as const) {
+        if (sanitizedPermissions[key] && !existing?.permissions?.[key]) {
+          sanitizedPermissions[key] = false;
+        }
+      }
+      sanitizedUpdate = { ...sanitizedUpdate, permissions: sanitizedPermissions };
+    }
+
+    const updated = state.roles.map((r) => (r.id === id ? { ...r, ...sanitizedUpdate } : r));
+    state.setRoles(updated);
   },
 
   deleteRole: (id) => {
-    const updated = get().roles.filter((r) => r.id !== id || r.isSystemRole);
-    get().setRoles(updated);
+    const state = get();
+    const permissions = state.getCurrentUserPermissions();
+    if (!permissions['users.update']) {
+      console.warn('[RBAC] Szerepkör törlése megtagadva: hiányzó users.update jogosultság.');
+      return;
+    }
+    const updated = state.roles.filter((r) => r.id !== id || r.isSystemRole);
+    state.setRoles(updated);
   },
 
   resetUsersAndRoles: () => {
@@ -900,34 +1118,50 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   getCurrentUser: () => {
     const { users, currentUserId } = get();
-    return users.find((u) => u.id === currentUserId) || users.find((u) => u.id === 'user_root') || users[0] || DEFAULT_USERS[0];
+    return (
+      users.find((u) => u.id === currentUserId) ||
+      users.find((u) => u.id === 'user_root') ||
+      users.find((u) => u.active) ||
+      users[0] ||
+      DEFAULT_USERS[0]
+    );
   },
 
   getCurrentUserPermissions: () => {
-    const { multiUserModeEnabled, isRootMode, users, roles, currentUserId } = get();
-    // If multi-user mode is disabled or Root Mode is active, unlock all permissions
-    if (!multiUserModeEnabled || isRootMode) {
+    const { isRootMode, users, roles, currentUserId } = get();
+
+    // Root Mode is an explicit administrative bypass for both RBAC and license limits.
+    if (isRootMode) {
       return { ...DEFAULT_PERMISSIONS_FULL };
     }
 
-    const user = users.find((u) => u.id === currentUserId) || users.find((u) => u.id === 'user_root') || users[0];
-    if (!user) return { ...DEFAULT_PERMISSIONS_FULL };
+    // The license tier can only restrict permissions, never elevate them.
+    const licenseStatus = getLicenseStatus();
+    const capabilities = resolveLicenseCapabilities(licenseStatus.tier, licenseStatus.status);
+    const user = users.find((u) => u.id === currentUserId);
+
+    // Unknown or inactive accounts always resolve to read-only GUEST permissions
+    // (still intersected with license capabilities / lock state).
+    if (!user || !user.active) {
+      return applyLicenseCapabilities(getGuestPermissions(), capabilities);
+    }
+
+    let resolvedPermissions: UserPermissions;
 
     if (user.id === 'user_root' || user.roleId === 'root') {
-      return { ...DEFAULT_PERMISSIONS_FULL };
-    }
-
-    const role = roles.find((r) => r.id === user.roleId) || DEFAULT_ROLES.find((r) => r.id === 'staff') || DEFAULT_ROLES[0];
-    const basePermissions = { ...role.permissions };
-
-    if (user.customPermissionsOverride) {
-      return {
-        ...basePermissions,
-        ...user.customPermissionsOverride,
+      resolvedPermissions = { ...DEFAULT_PERMISSIONS_FULL };
+    } else {
+      const role = roles.find((r) => r.id === user.roleId) || DEFAULT_ROLES.find((r) => r.id === user.roleId);
+      if (!role) {
+        return applyLicenseCapabilities(getGuestPermissions(), capabilities);
+      }
+      resolvedPermissions = {
+        ...role.permissions,
+        ...(user.customPermissionsOverride || {}),
       };
     }
 
-    return basePermissions;
+    return applyLicenseCapabilities(resolvedPermissions, capabilities);
   },
 
   hasPermission: (permKey) => {
@@ -935,4 +1169,13 @@ export const useAppStore = create<AppState>((set, get) => ({
     return !!permissions[permKey];
   },
 }));
+
+// Permissions depend on the current license tier/status. Bump a store revision
+// when the license changes so boolean selectors (hasPermission) re-evaluate and
+// the UI immediately reflects newly granted or revoked capabilities.
+if (typeof window !== 'undefined') {
+  window.addEventListener(LICENSE_STATUS_CHANGE_EVENT, () => {
+    useAppStore.setState((state) => ({ licenseRevision: state.licenseRevision + 1 }));
+  });
+}
 

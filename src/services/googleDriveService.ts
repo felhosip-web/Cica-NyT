@@ -1,5 +1,6 @@
 import { db } from '../lib/db';
 import { createClient } from '@supabase/supabase-js';
+import { runAsSystem } from '../lib/rbacContext';
 
 export interface DriveBackupFile {
   id: string;
@@ -181,6 +182,7 @@ export async function restoreBackupToLocalDB(
   backupData: BackupData,
   options?: { syncToSupabase?: boolean }
 ): Promise<{ restoredCounts: Record<string, number>; supabaseSynced: boolean; error?: string }> {
+  return runAsSystem(async () => {
   const restoredCounts: Record<string, number> = {};
 
   // 1. Restore to Local Dexie IndexedDB
@@ -309,6 +311,7 @@ export async function restoreBackupToLocalDB(
   }
 
   return { restoredCounts, supabaseSynced, error: supabaseError };
+  });
 }
 
 /**
@@ -317,6 +320,7 @@ export async function restoreBackupToLocalDB(
 export async function pullSupabaseAndBackupToDrive(
   accessToken: string
 ): Promise<{ backupFile: DriveBackupFile; pulledCounts: Record<string, number> }> {
+  return runAsSystem(async () => {
   const supabaseUrl = localStorage.getItem('supabase_url') || import.meta.env.VITE_SUPABASE_URL;
   const supabaseKey = localStorage.getItem('supabase_anon_key') || import.meta.env.VITE_SUPABASE_ANON_KEY;
 
@@ -379,4 +383,5 @@ export async function pullSupabaseAndBackupToDrive(
   const backupFile = await uploadBackupToDrive(accessToken, fullBackup, fileName);
 
   return { backupFile, pulledCounts };
+  });
 }

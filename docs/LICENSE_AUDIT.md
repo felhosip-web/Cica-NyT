@@ -97,3 +97,32 @@ A Cica-NyT alkalmazás proprietáris licenckezelő stakje (`HES Projects® by Fe
 ---
 
 *A Licenckezelő Rendszer éles termelésre kész és megbízhatóan védi az alkalmazás integritását.*
+
+---
+
+## 9. 2026. decemberi Licenc & Jogosultsági Audit Javítások (v2.34.2)
+
+**Dátum:** 2026. december 19.
+**Verzió:** 2.34.2
+
+A licencgenerátor, a kliensoldali licenc-ellenőrzés, a licenc-szintek érvényesítése és a Root belépés újbóli átvizsgálása során feltárt hibák javítása megtörtént.
+
+### Feltárt és javított hibák
+
+| Prioritás | Terület | Hiba | Javítás |
+| :---: | :--- | :--- | :--- |
+| **P0** | `license-generator/index.js` | A generátor `LICENSE_SECRET`-et olvasott, míg a kliens `VITE_LICENSE_SECRET`-et használ; eltérő salt esetén a kulcsok nem váltak érvényessé. | A salt-feloldás a klienssel egyező sorrendet követ (`VITE_LICENSE_SECRET`, majd alapértelmezett salt). `LICENSE_SECRET` eltérés esetén figyelmeztet, `VITE_LICENSE_SECRET` és `LICENSE_SECRET` ütközése esetén hibával leáll. |
+| **P1** | `license-generator/index.js` | A `COUNT` argumentum hibás értékre (0, negatív, tört, szöveg) csendben 1-re esett vissza. | Szigorú `parseCount()`: csak pozitív egész szám fogadható el (max. 10000), egyébként hibát dob. |
+| **P1** | `license-generator/index.js` | A payload generálás `%` modulo-t használt, ami karakter-torzítást okozott. | Rejection sampling biztosítja az egyenletes eloszlást az ábécé karakterei között. |
+| **P0** | `license-generator/index.js` | `ROOT` és `SERVICE` kulcsok külön védelem nélkül generálhatók voltak. | Emeleti szintekhez kötelező a `--allow-privileged` kapcsoló. A generátor exportálja a függvényeit és csak közvetlen futtatáskor indul a CLI. |
+| **P0** | Licenc szintek | A tier csak tárolt metaadat volt; a `TRIAL`/`BASIC` nem korlátozta ténylegesen a műveleteket, a `SERVICE` pedig normál licencként menthető volt. | Új `src/lib/licenseTiers.ts` kapacitásmodell: `TRIAL` csak olvasás (állat/egészségügy/TNR), `BASIC` állat/egészségügy R/C/U + TNR R/C + pénzügy R, `FULL` teljes a szerepkör szerint, `ROOT` teljes + Root hozzáférés, `SERVICE` csak ideiglenes Root kód és nem tárolható. |
+| **P0** | Licenc érvényesítés | A licenc korlátozásai nem érvényesültek a felhasználói jogosultságokon; Root mód vagy hiányzó több-felhasználós mód teljes jogot adhatott. | A licenc-kapacitások csak szűkítik a szerepkör jogosultságait, sosem adnak új jogot. Root mód továbbra is mindkettőt (RBAC és licenc) megkerüli. Zárolt/hiányzó licencnél az olvasás megmarad, az írás tiltott (UI + Dexie hookok). |
+| **P0** | `licenseService.ts` | A `SERVICE` kód manuálisan a `localStorage`-ba írva érvényes licencként működhetett. | A `validateLicenseLocally()` elutasítja, a `getLicenseStatus()` pedig zároltként kezeli a `SERVICE` szintet. A `LicenseSettingsTab` validál mentés előtt, pontos hibaüzenettel és tier-összefoglalóval. |
+| **P0** | `RootAuthModal.tsx` | Hardcode-olt `1342` PIN és korlátlan próbálkozás; a ROOT licenckulcs nem volt használható Root belépésre. | A modal a Root fiók tárolt PIN-jét ellenőrzi, elfogadja a `ROOT` licenckulcsot és az egyszer használatos `SERVICE` kódot. 5 sikertelen próbálkozás után 5 perces, `localStorage`-ban tárolt zárolás érvényes. |
+| **P1** | Alapértelmezett PIN-ek | Friss telepítésnél a gyári fiókok ismert PIN-ekkel (`1342`, `2222`, stb.) jöttek létre; az SQL seed Root PIN-je is fix volt. | A `DEFAULT_USERS` PIN-jei üresek, az SQL seed Root `pin_code` értéke `NULL`, a patch fallback `''`. A profilváltás üres PIN esetén kötelező PIN-beállítási modalt nyit; inaktív fiók nem váltható. Root fiók PIN-je csak Root számára állítható be. |
+| **P1** | Generátor tesztek | Nem volt automatizált kompatibilitási teszt a generátor és a kliens között. | `scripts/test-license-generator.node.js` + `npm run test:license-generator`: 8 teszt (minden tier kliens-validációja, történelmi FULL kulcs, payload ábécé, `parseCount`, privilege flag, salt egyezés és ütközés). |
+
+### Megőrzött működés
+- Root mód (`isRootMode`) továbbra is teljes bypass mind RBAC, mind licenc korlátozások alatt.
+- Zárolt vagy hiányzó licenc esetén az olvasási műveletek és az export megmaradnak, az írási műveletek blokkoltak.
+- A kliensoldali soft-DRM jelleg és a `localStorage`-alapú tárolás ismert korlát marad (lásd 7. szakasz).
