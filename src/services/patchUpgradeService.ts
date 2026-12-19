@@ -1519,7 +1519,7 @@ export const runPatchD = async (): Promise<PatchResult> => {
         name: '👑 Rendszergazda (Root)',
         roleId: 'root',
         avatarEmoji: '👑',
-        pin: '1234',
+        pin: '',
         active: true,
       };
       normalizedUsers.push(rootUser);

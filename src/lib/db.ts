@@ -155,10 +155,75 @@ try {
 
 import { getLicenseStatus } from '../services/licenseService';
 import { useAppStore } from '../store/useAppStore';
+import { useToastStore } from '../store/useToastStore';
+import { isSystemWrite } from './rbacContext';
 
 const LICENSE_EXEMPT_TABLES = new Set(['audit_events', 'meta']);
 
-// Add hooks to prevent writes if license is locked
+type RbacModule = 'animal' | 'health' | 'tnr' | 'finance';
+
+const RBAC_TABLE_MODULES: Record<string, RbacModule> = {
+    cats: 'animal',
+    cat_weights: 'health',
+    events: 'health',
+    eventTemplates: 'health',
+    tnr: 'tnr',
+    finances: 'finance',
+    fosterParents: 'animal',
+    fosterSupplies: 'animal',
+    fosterExpenses: 'finance',
+    inventory: 'animal',
+    donationCampaigns: 'finance',
+    donationCampaignItems: 'finance',
+};
+
+function assertRbacAllowed(
+    tableName: string,
+    action: 'create' | 'update' | 'delete',
+    mods?: Record<string, unknown>
+) {
+    if (isSystemWrite()) return;
+
+    const moduleName = RBAC_TABLE_MODULES[tableName];
+    if (!moduleName) return;
+
+    const state = useAppStore.getState();
+    if (state.isRootMode) return;
+
+    // Sync status updates are bookkeeping, not a user data modification.
+    if (action === 'update' && mods && typeof mods === 'object') {
+        const keys = Object.keys(mods);
+        if (keys.length > 0 && keys.every((key) => key === 'syncStatus')) {
+            return;
+        }
+    }
+
+    // Soft delete writes `deletedAt` via update/put; require the module's
+    // delete permission instead of the weaker update permission.
+    const isSoftDelete =
+        action === 'update' &&
+        !!mods &&
+        Object.prototype.hasOwnProperty.call(mods, 'deletedAt') &&
+        mods.deletedAt !== null &&
+        mods.deletedAt !== undefined;
+    const effectiveAction: 'create' | 'update' | 'delete' = isSoftDelete ? 'delete' : action;
+
+    const permissions = state.getCurrentUserPermissions();
+    const permissionKey = `${moduleName}.${effectiveAction}` as keyof typeof permissions;
+
+    if (!permissions[permissionKey]) {
+        const actionLabels: Record<typeof action, string> = {
+            create: 'létrehozás',
+            update: 'módosítás',
+            delete: 'törlés',
+        };
+        const message = `Nincs jogosultságod ehhez a művelethez (${moduleName}.${effectiveAction} ${actionLabels[effectiveAction]}).`;
+        useToastStore.getState().showWarning(message);
+        throw new Error(message);
+    }
+}
+
+// Add hooks to prevent writes if license is locked or RBAC denies the action
 dbInstance.on('ready', () => {
     dbInstance.tables.forEach(table => {
         if (LICENSE_EXEMPT_TABLES.has(table.name)) return;
@@ -171,6 +236,7 @@ dbInstance.on('ready', () => {
                 }
                 throw new Error('Nincs érvényes licenc. Új adat mentése megtagadva.');
             }
+            assertRbacAllowed(table.name, 'create');
         });
         table.hook('updating', function (mods, primKey, obj, trans) {
             const isRootActive = useAppStore.getState().isRootMode;
@@ -180,6 +246,7 @@ dbInstance.on('ready', () => {
                 }
                 throw new Error('Nincs érvényes licenc. Módosítás megtagadva.');
             }
+            assertRbacAllowed(table.name, 'update', mods as Record<string, unknown>);
         });
         table.hook('deleting', function (primKey, obj, trans) {
             const isRootActive = useAppStore.getState().isRootMode;
@@ -189,6 +256,7 @@ dbInstance.on('ready', () => {
                 }
                 throw new Error('Nincs érvényes licenc. Törlés megtagadva.');
             }
+            assertRbacAllowed(table.name, 'delete');
         });
     });
 });

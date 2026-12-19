@@ -54,6 +54,27 @@ export const Header: React.FC<HeaderProps> = ({
 
   const currentUser = users.find((u) => u.id === currentUserId) || users[0];
 
+  const canReadAnimals = useAppStore((s) => s.hasPermission('animal.read'));
+  const canReadHealth = useAppStore((s) => s.hasPermission('health.read'));
+  const canReadTnr = useAppStore((s) => s.hasPermission('tnr.read'));
+  const canReadFinance = useAppStore((s) => s.hasPermission('finance.read'));
+  const canCreateAnimal = useAppStore((s) => s.hasPermission('animal.create'));
+  const canCreateTnr = useAppStore((s) => s.hasPermission('tnr.create'));
+  const canCreateHealth = useAppStore((s) => s.hasPermission('health.create'));
+  const canExportData = useAppStore((s) => s.hasPermission('canExportData'));
+
+  const canSeeTab = {
+    animals: canReadAnimals,
+    events: canReadHealth,
+    calendar: canReadHealth,
+    tnr: canReadTnr,
+    foster: canReadAnimals,
+    inventory: canReadAnimals,
+    donation: canReadFinance,
+    finance: canReadFinance,
+    stats: canReadAnimals,
+  };
+
   const isAutoMobile = viewportWidth < 768;
 
   const catCount = useLiveQuery(() => db.cats.filter((c: any) => !c.deletedAt && c.status !== 'elhunyt').count(), []) || 0;
@@ -144,6 +165,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Main Tab Navigation Bar */}
       <div className="max-w-7xl mx-auto px-2 sm:px-4 flex gap-1 sm:gap-4 border-t border-gray-100 text-xs sm:text-sm font-bold overflow-x-auto no-scrollbar whitespace-nowrap min-w-0">
+        {canSeeTab.animals && (
         <button
           onClick={() => setActiveTab('animals')}
           className={`py-2 px-2.5 sm:px-3 border-b-2 transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
@@ -155,7 +177,9 @@ export const Header: React.FC<HeaderProps> = ({
           <span>🐱 Állatok</span>
           <span className="bg-pink-100 text-pink-800 text-[10px] sm:text-xs px-1.5 py-0.2 rounded-full font-extrabold">{catCount}</span>
         </button>
+        )}
 
+        {canSeeTab.events && (
         <button
           onClick={() => setActiveTab('events')}
           className={`py-2 px-2.5 sm:px-3 border-b-2 transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
@@ -173,7 +197,9 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="bg-purple-100 text-purple-800 text-[10px] sm:text-xs px-1.5 py-0.2 rounded-full font-extrabold">{totalEventsCount}</span>
           )}
         </button>
+        )}
 
+        {canSeeTab.calendar && (
         <button
           onClick={() => setActiveTab('calendar')}
           className={`py-2 px-2.5 sm:px-3 border-b-2 transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
@@ -184,7 +210,9 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <span>📅 Naptár</span>
         </button>
+        )}
 
+        {canSeeTab.tnr && (
         <button
           onClick={() => setActiveTab('tnr')}
           className={`py-2 px-2.5 sm:px-3 border-b-2 transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
@@ -198,7 +226,9 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="bg-pink-100 text-pink-800 text-[10px] sm:text-xs px-1.5 py-0.2 rounded-full font-extrabold">{tnrCount}</span>
           )}
         </button>
+        )}
 
+        {canSeeTab.foster && (
         <button
           onClick={() => setActiveTab('foster')}
           className={`py-2 px-2.5 sm:px-3 border-b-2 transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
@@ -212,7 +242,9 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="bg-indigo-100 text-indigo-800 text-[10px] sm:text-xs px-1.5 py-0.2 rounded-full font-extrabold">{fosterCount}</span>
           )}
         </button>
+        )}
 
+        {canSeeTab.inventory && (
         <button
           onClick={() => setActiveTab('inventory')}
           className={`py-2 px-2.5 sm:px-3 border-b-2 transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
@@ -226,7 +258,9 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="bg-emerald-100 text-emerald-800 text-[10px] sm:text-xs px-1.5 py-0.2 rounded-full font-extrabold">{inventoryCount}</span>
           )}
         </button>
+        )}
 
+        {canSeeTab.donation && (
         <button
           onClick={() => setActiveTab('donation')}
           className={`py-2 px-2.5 sm:px-3 border-b-2 transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
@@ -240,7 +274,9 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="bg-pink-100 text-pink-800 text-[10px] sm:text-xs px-1.5 py-0.2 rounded-full font-extrabold">{donationCount}</span>
           )}
         </button>
+        )}
 
+        {canSeeTab.finance && (
         <button
           onClick={() => setActiveTab('finance')}
           className={`py-2 px-2.5 sm:px-3 border-b-2 transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
@@ -254,7 +290,9 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="bg-emerald-100 text-emerald-800 text-[10px] sm:text-xs px-1.5 py-0.2 rounded-full font-extrabold">{financeCount}</span>
           )}
         </button>
+        )}
 
+        {canSeeTab.stats && (
         <button
           onClick={() => setActiveTab('stats')}
           className={`py-2 px-2.5 sm:px-3 border-b-2 transition flex items-center gap-1.5 cursor-pointer shrink-0 ${
@@ -265,6 +303,7 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <span>📊 Kimutatások</span>
         </button>
+        )}
       </div>
 
       {/* Main Menu Slide-Over Drawer using React Portal to avoid header clipping */}
@@ -335,6 +374,7 @@ export const Header: React.FC<HeaderProps> = ({
                     📌 Nézetek
                   </div>
                   <div className="grid grid-cols-2 gap-2">
+                    {canSeeTab.animals && (
                     <button
                       onClick={() => {
                         setActiveTab('animals');
@@ -347,7 +387,9 @@ export const Header: React.FC<HeaderProps> = ({
                       <span>🐱 Állatok</span>
                       <span className="text-[10px] font-black bg-white px-1.5 py-0.5 rounded-full border">{catCount}</span>
                     </button>
+                    )}
 
+                    {canSeeTab.events && (
                     <button
                       onClick={() => {
                         setActiveTab('events');
@@ -360,7 +402,9 @@ export const Header: React.FC<HeaderProps> = ({
                       <span>📋 Események</span>
                       <span className="text-[10px] font-black bg-white px-1.5 py-0.5 rounded-full border">{totalEventsCount}</span>
                     </button>
+                    )}
 
+                    {canSeeTab.calendar && (
                     <button
                       onClick={() => {
                         setActiveTab('calendar');
@@ -375,7 +419,9 @@ export const Header: React.FC<HeaderProps> = ({
                         <span className="text-[10px] font-black bg-red-500 text-white px-1.5 py-0.5 rounded-full">{expiredEventCount}</span>
                       )}
                     </button>
+                    )}
 
+                    {canSeeTab.tnr && (
                     <button
                       onClick={() => {
                         setActiveTab('tnr');
@@ -388,7 +434,9 @@ export const Header: React.FC<HeaderProps> = ({
                       <span>✂️ TNR</span>
                       <span className="text-[10px] font-black bg-white px-1.5 py-0.5 rounded-full border">{tnrCount}</span>
                     </button>
+                    )}
 
+                    {canSeeTab.donation && (
                     <button
                       onClick={() => {
                         setActiveTab('donation');
@@ -401,7 +449,9 @@ export const Header: React.FC<HeaderProps> = ({
                       <span>🎁 Adományakciók</span>
                       <span className="text-[10px] font-black bg-white px-1.5 py-0.5 rounded-full border">{donationCount}</span>
                     </button>
+                    )}
 
+                    {canSeeTab.finance && (
                     <button
                       onClick={() => {
                         setActiveTab('finance');
@@ -414,7 +464,9 @@ export const Header: React.FC<HeaderProps> = ({
                       <span>💳 Pénzügyek</span>
                       <span className="text-[10px] font-black bg-white px-1.5 py-0.5 rounded-full border">{financeCount}</span>
                     </button>
+                    )}
 
+                    {canSeeTab.stats && (
                     <button
                       onClick={() => {
                         setActiveTab('stats');
@@ -426,6 +478,7 @@ export const Header: React.FC<HeaderProps> = ({
                     >
                       <span>📊 Kimutatások</span>
                     </button>
+                    )}
                   </div>
                 </div>
 
@@ -435,7 +488,7 @@ export const Header: React.FC<HeaderProps> = ({
                     🚀 Gyors Rögzítés
                   </div>
                   <div className="space-y-1.5">
-                    {onAddCat && (
+                    {onAddCat && canCreateAnimal && (
                       <button
                         onClick={() => {
                           setShowMainMenu(false);
@@ -451,7 +504,7 @@ export const Header: React.FC<HeaderProps> = ({
                       </button>
                     )}
 
-                    {onAddTnr && (
+                    {onAddTnr && canCreateTnr && (
                       <button
                         onClick={() => {
                           setShowMainMenu(false);
@@ -467,7 +520,7 @@ export const Header: React.FC<HeaderProps> = ({
                       </button>
                     )}
 
-                    {onAddEvent && (
+                    {onAddEvent && canCreateHealth && (
                       <button
                         onClick={() => {
                           setShowMainMenu(false);
@@ -490,7 +543,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <div className="font-extrabold text-gray-400 text-[10px] uppercase tracking-wider">
                     📄 Jelentések & Export
                   </div>
-                  {onOpenPdfReports && (
+                  {onOpenPdfReports && canExportData && (
                     <button
                       onClick={() => {
                         setShowMainMenu(false);

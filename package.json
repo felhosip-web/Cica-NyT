@@ -1,6 +1,6 @@
 {
   "name": "cica-nyt",
-  "version": "2.34.1",
+  "version": "2.34.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,6 +11,7 @@
     "deploy": "gh-pages -d dist",
     "version:sync": "node scripts/sync-version.js",
     "version:bump": "node scripts/bump-version.js",
+    "test:license-generator": "node scripts/test-license-generator.node.js",
     "lint": "echo 'No lint command provided'"
   },
   "devDependencies": {

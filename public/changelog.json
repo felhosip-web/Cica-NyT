@@ -1,5 +1,18 @@
 [
   {
+    "version": "2.34.2",
+    "date": "2026-12-19",
+    "changes": [
+      "🔐 Licencgenerátor megerősítése: klienssel egyező salt-sorrend, szigorú COUNT validáció, torzításmentes payload, --allow-privileged a ROOT/SERVICE kulcsokhoz, 8 új kompatibilitási teszt",
+      "🏷️ Licenc szintek tényleges érvényesítése: TRIAL olvasás, BASIC korlátozott CRUD, FULL/ROOT teljes hozzáférés, SERVICE csak ideiglenes Root kód; a licenc csak szűkít, sosem ad jogot",
+      "👑 Root belépés: tárolt Root PIN a fix 1342 helyett, ROOT licenckulcs és egyszer használatos SERVICE kód támogatása, 5 próbálkozás utáni 5 perces zárolás",
+      "🔑 Friss telepítésnél üres PIN-ek (SQL Root seed NULL); üres PINű fiók átvétele előtt kötelező PIN-beállítás, inaktív fiók nem váltható",
+      "🛡️ RBAC eszkaláció-védelem: ismeretlen/inaktív fiók GUEST olvasás, nem-Root nem adhat Root szerepkört vagy users.* privilegizált jogot, Root fiók védelme",
+      "🚧 Modul-szintű UI gátak (App, Header, Footer, FAB, Raktár, Befogadók, Adománygyűjtés) és Dexie RBAC hookok rendszerírás-izolációval (runAsSystem)",
+      "📚 LICENSE_AUDIT.md és RBAC_AUDIT.md frissítése a v2.34.2 javításokkal"
+    ]
+  },
+  {
     "version": "2.30.0",
     "date": "2026-10-08",
     "changes": [

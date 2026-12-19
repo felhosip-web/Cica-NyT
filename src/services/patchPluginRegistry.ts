@@ -1,6 +1,7 @@
 import { PatchPlugin, GenericPatchValidationReport } from '../types/patchPlugin';
 import { PatchResult, saveAppliedPatch, getAppliedPatches } from './patchUpgradeService';
 import { logAuthAuditEvent } from './authAuditService';
+import { runAsSystem } from '../lib/rbacContext';
 
 // Dinamikusan beolvasunk minden .ts fájlt a ../patches mappából a Vite import.meta.glob motorjával
 const discoveredModules = import.meta.glob<{ default: PatchPlugin; [key: string]: any }>('../patches/*.ts', {
@@ -90,7 +91,7 @@ export const runPatchPlugin = async (id: string): Promise<PatchResult> => {
 
   const startTime = performance.now();
   try {
-    const result = await plugin.run();
+    const result = await runAsSystem(() => plugin.run());
     saveAppliedPatch(result);
     return result;
   } catch (error: any) {

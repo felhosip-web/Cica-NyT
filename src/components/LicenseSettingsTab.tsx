@@ -1,19 +1,33 @@
 import React, { useState } from 'react';
 import { useLicenseStore } from '../store/useLicenseStore';
+import { validateLicenseKey } from '../lib/licenseCrypto';
+import { getTierInfo } from '../lib/licenseTiers';
 import { FullLicenseModal } from './FullLicenseModal';
 
 export const LicenseSettingsTab: React.FC = () => {
-  const { status, key, daysRemainingInGrace, saveKey, removeKey, termsAccepted, termsAcceptedAt } = useLicenseStore();
+  const { status, key, tier, daysRemainingInGrace, saveKey, removeKey, termsAccepted, termsAcceptedAt } = useLicenseStore();
   const [inputKey, setInputKey] = useState(key || '');
   const [isSaving, setIsSaving] = useState(false);
   const [showFullLicenseModal, setShowFullLicenseModal] = useState(false);
 
+  const tierInfo = getTierInfo(tier);
+
   const handleSave = async () => {
+    const validation = validateLicenseKey(inputKey.trim());
+    if (!validation.valid) {
+      alert(`Érvénytelen licenckulcs: ${validation.reason || 'formátum hiba'}`);
+      return;
+    }
+    if (validation.tier === 'SERVICE') {
+      alert('A SERVICE kód ideiglenes Root belépési kód, nem használható normál licencként. A Root belépésnél lehet aktiválni.');
+      return;
+    }
+
     setIsSaving(true);
-    const success = await saveKey(inputKey);
+    const success = await saveKey(inputKey.trim());
     setIsSaving(false);
     if (!success) {
-      alert('Érvénytelen licenckulcs formátum. Kérjük ellenőrizd!');
+      alert('A licenckulcs mentése sikertelen. Kérjük ellenőrizd a kulcsot!');
     }
   };
 
@@ -88,7 +102,28 @@ export const LicenseSettingsTab: React.FC = () => {
                 🚫 Zárolt (Csak Olvasás)
               </span>
             )}
+            {tierInfo && (
+              <span className="px-2.5 py-1 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-800 dark:text-purple-300 text-xs font-bold border border-purple-300 dark:border-purple-800">
+                🏷️ {tierInfo.name}
+              </span>
+            )}
           </div>
+
+          {tierInfo && (
+            <div className="p-3 rounded-xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/60 space-y-1.5">
+              <p className="text-xs font-bold text-purple-900 dark:text-purple-200">{tierInfo.description}</p>
+              <ul className="text-[11px] text-purple-800 dark:text-purple-300 space-y-0.5 list-disc pl-4">
+                {tierInfo.summary.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+              {!tierInfo.storable && (
+                <p className="text-[11px] font-bold text-red-700 dark:text-red-300">
+                  ⚠️ Ez a kód nem tárolható normál licencként. Használd a Root belépés ablakban.
+                </p>
+              )}
+            </div>
+          )}
 
           <div className="space-y-2">
             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">

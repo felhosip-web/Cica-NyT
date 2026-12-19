@@ -23,8 +23,12 @@ import { db } from '../lib/db';
 import { CustomSelect } from './CustomSelect';
 import { DonationCampaignFormModal } from './DonationCampaignFormModal';
 import { DonationCampaignDetailModal } from './DonationCampaignDetailModal';
+import { useAppStore } from '../store/useAppStore';
 
 export const DonationCampaignsView: React.FC = () => {
+  const canCreateFinance = useAppStore((s) => s.hasPermission('finance.create'));
+  const canUpdateFinance = useAppStore((s) => s.hasPermission('finance.update'));
+  const canDeleteFinance = useAppStore((s) => s.hasPermission('finance.delete'));
   const [campaigns, setCampaigns] = useState<DonationCampaign[]>([]);
   const [campaignItems, setCampaignItems] = useState<DonationCampaignItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -102,18 +106,21 @@ export const DonationCampaignsView: React.FC = () => {
   };
 
   const handleCreateNew = () => {
+    if (!canCreateFinance) return;
     setCampaignToEdit(null);
     setIsFormOpen(true);
   };
 
   const handleEdit = (c: DonationCampaign, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!canUpdateFinance) return;
     setCampaignToEdit(c);
     setIsFormOpen(true);
   };
 
   const handleDelete = async (c: DonationCampaign, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!canDeleteFinance) return;
     if (!confirm(`Biztosan törölni szeretné a(z) "${c.name}" adománygyűjtő akciót és annak összes rögzített tételét?`)) {
       return;
     }
@@ -219,12 +226,14 @@ export const DonationCampaignsView: React.FC = () => {
             >
               <Printer className="w-4 h-4" /> Nyomtatás
             </button>
+            {canCreateFinance && (
             <button
               onClick={handleCreateNew}
               className="px-5 py-2.5 text-xs font-black text-white bg-pink-700 hover:bg-pink-800 rounded-2xl shadow-xl transition-all flex items-center gap-2 border border-pink-400/30"
             >
               <Plus className="w-4 h-4" /> Új akció
             </button>
+            )}
           </div>
         </div>
       </div>
@@ -322,12 +331,14 @@ export const DonationCampaignsView: React.FC = () => {
           <p className="text-xs text-slate-400 mt-1 max-w-md mx-auto">
             Nem található a szűrési feltételeknek megfelelő akció. Módosítsa a szűrőket vagy hozzon létre egy új adománygyűjtést!
           </p>
+          {canCreateFinance && (
           <button
             onClick={handleCreateNew}
             className="mt-4 px-4 py-2 text-xs font-semibold text-white bg-pink-600 hover:bg-pink-700 rounded-xl shadow-lg shadow-pink-500/20 transition-all inline-flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" /> Új Akció Létrehozása
           </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -367,6 +378,7 @@ export const DonationCampaignsView: React.FC = () => {
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                    {canUpdateFinance && (
                     <button
                       onClick={(e) => handleEdit(c, e)}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-700 transition-colors"
@@ -374,6 +386,8 @@ export const DonationCampaignsView: React.FC = () => {
                     >
                       <Edit className="w-4 h-4" />
                     </button>
+                    )}
+                    {canDeleteFinance && (
                     <button
                       onClick={(e) => handleDelete(c, e)}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
@@ -381,6 +395,7 @@ export const DonationCampaignsView: React.FC = () => {
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
+                    )}
                   </div>
                 </div>
 
@@ -433,12 +448,14 @@ export const DonationCampaignsView: React.FC = () => {
       )}
 
       {/* Modals */}
-      <DonationCampaignFormModal
-        isOpen={isFormOpen}
-        onClose={() => setIsFormOpen(false)}
-        campaignToEdit={campaignToEdit}
-        onSaved={loadData}
-      />
+      {isFormOpen && ((campaignToEdit && canUpdateFinance) || (!campaignToEdit && canCreateFinance)) && (
+        <DonationCampaignFormModal
+          isOpen={isFormOpen}
+          onClose={() => setIsFormOpen(false)}
+          campaignToEdit={campaignToEdit}
+          onSaved={loadData}
+        />
+      )}
 
       <DonationCampaignDetailModal
         isOpen={isDetailOpen}

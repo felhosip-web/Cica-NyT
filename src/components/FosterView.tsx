@@ -7,6 +7,8 @@ import { FosterSupplyModal } from './FosterSupplyModal';
 import { FosterExpenseModal } from './FosterExpenseModal';
 import { FosterAssignCatModal } from './FosterAssignCatModal';
 import { FosterDetailModal } from './FosterDetailModal';
+import { useAppStore } from '../store/useAppStore';
+import { runAsSystem } from '../lib/rbacContext';
 
 interface FosterViewProps {
   onOpenCatDetail?: (catId: string) => void;
@@ -23,6 +25,10 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
   const [supplyModalFosterId, setSupplyModalFosterId] = useState<string | null | 'open'>(null);
   const [expenseModalFosterId, setExpenseModalFosterId] = useState<string | null | 'open'>(null);
 
+  const canCreateAnimal = useAppStore((s) => s.hasPermission('animal.create'));
+  const canUpdateAnimal = useAppStore((s) => s.hasPermission('animal.update'));
+  const canCreateFinance = useAppStore((s) => s.hasPermission('finance.create'));
+
   // Live Query DB Data
   const fosterParents = (useLiveQuery(() => db.fosterParents.toArray(), []) || []).filter((f: any) => !f.deletedAt);
   const allCats = (useLiveQuery(() => db.cats.where('status').notEqual('elhunyt').toArray(), []) || []).filter((c: any) => !c.deletedAt);
@@ -31,7 +37,10 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
 
   // Seed sample data if empty
   useEffect(() => {
+    if (!canCreateAnimal) return;
     const seedInitialFosterData = async () => {
+      try {
+      await runAsSystem(async () => {
       const count = await db.fosterParents.count();
       if (count === 0) {
         const sampleFosters: FosterParent[] = [
@@ -95,10 +104,14 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
           }
         }
       }
+      });
+      } catch (err) {
+        console.error('Foster sample seed failed:', err);
+      }
     };
 
     seedInitialFosterData();
-  }, [allCats]);
+  }, [allCats, canCreateAnimal]);
 
   // Compute Network Capacity KPI Stats
   const totalFostersCount = fosterParents.length;
@@ -169,24 +182,30 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
 
             {/* Top Action Buttons */}
             <div className="flex items-center gap-2 flex-wrap">
+              {canCreateAnimal && (
               <button
                 onClick={() => setFosterToEdit('new')}
                 className="px-3.5 py-2 bg-gradient-to-r from-pink-500 to-rose-600 hover:from-pink-600 hover:to-rose-700 text-white rounded-2xl text-xs font-black shadow-md transition cursor-pointer flex items-center gap-1.5"
               >
                 <span>➕ Új Befogadó</span>
               </button>
+              )}
+              {canCreateAnimal && (
               <button
                 onClick={() => setSupplyModalFosterId('open')}
                 className="px-3.5 py-2 bg-amber-500/90 hover:bg-amber-600 text-white rounded-2xl text-xs font-black shadow-md transition cursor-pointer flex items-center gap-1.5"
               >
                 <span>🥫 Táp / Alom Kiadás</span>
               </button>
+              )}
+              {canCreateFinance && (
               <button
                 onClick={() => setExpenseModalFosterId('open')}
                 className="px-3.5 py-2 bg-emerald-600/90 hover:bg-emerald-700 text-white rounded-2xl text-xs font-black shadow-md transition cursor-pointer flex items-center gap-1.5"
               >
                 <span>💵 Költség Naplózás</span>
               </button>
+              )}
             </div>
           </div>
 
@@ -318,12 +337,14 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
           <p className="text-xs text-gray-500 max-w-sm mx-auto">
             Módosítsa a keresési feltételeket, vagy vegyen fel új ideiglenes befogadót a hálózatba!
           </p>
+          {canCreateAnimal && (
           <button
             onClick={() => setFosterToEdit('new')}
             className="px-4 py-2 bg-indigo-600 text-white font-bold text-xs rounded-xl hover:bg-indigo-700 transition cursor-pointer"
           >
             ➕ Új Befogadó Felvétele
           </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -431,6 +452,7 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
                 {/* Card Actions Bottom */}
                 <div className="p-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between gap-1 text-xs">
                   <div className="flex items-center gap-1">
+                    {canUpdateAnimal && (
                     <button
                       type="button"
                       onClick={() => setAssignCatFosterParent(foster)}
@@ -439,6 +461,8 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
                     >
                       🐱 Cica ➕
                     </button>
+                    )}
+                    {canCreateAnimal && (
                     <button
                       type="button"
                       onClick={() => setSupplyModalFosterId(foster.id)}
@@ -447,6 +471,8 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
                     >
                       🥫 Táp
                     </button>
+                    )}
+                    {canCreateFinance && (
                     <button
                       type="button"
                       onClick={() => setExpenseModalFosterId(foster.id)}
@@ -455,9 +481,11 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
                     >
                       💵 Költség
                     </button>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-1">
+                    {canUpdateAnimal && (
                     <button
                       type="button"
                       onClick={() => setFosterToEdit(foster)}
@@ -466,6 +494,7 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
                     >
                       ✏️
                     </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setSelectedFosterDetailId(foster.id)}
@@ -483,7 +512,7 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
 
       {/* MODALS */}
       {/* 1. Foster Form Modal (Add / Edit) */}
-      {fosterToEdit && (
+      {fosterToEdit && ((fosterToEdit === 'new' && canCreateAnimal) || (fosterToEdit !== 'new' && canUpdateAnimal)) && (
         <FosterFormModal
           fosterToEdit={fosterToEdit === 'new' ? null : fosterToEdit}
           onClose={() => setFosterToEdit(null)}
@@ -511,7 +540,7 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
       )}
 
       {/* 3. Assign Cat Modal */}
-      {assignCatFosterParent && (
+      {assignCatFosterParent && canUpdateAnimal && (
         <FosterAssignCatModal
           fosterParent={assignCatFosterParent}
           onClose={() => setAssignCatFosterParent(null)}
@@ -521,7 +550,7 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
       )}
 
       {/* 4. Supply Modal */}
-      {supplyModalFosterId && (
+      {supplyModalFosterId && canCreateAnimal && (
         <FosterSupplyModal
           initialFosterId={typeof supplyModalFosterId === 'string' && supplyModalFosterId !== 'open' ? supplyModalFosterId : undefined}
           onClose={() => setSupplyModalFosterId(null)}
@@ -530,7 +559,7 @@ export const FosterView: React.FC<FosterViewProps> = ({ onOpenCatDetail }) => {
       )}
 
       {/* 5. Expense Modal */}
-      {expenseModalFosterId && (
+      {expenseModalFosterId && canCreateFinance && (
         <FosterExpenseModal
           initialFosterId={typeof expenseModalFosterId === 'string' && expenseModalFosterId !== 'open' ? expenseModalFosterId : undefined}
           onClose={() => setExpenseModalFosterId(null)}
