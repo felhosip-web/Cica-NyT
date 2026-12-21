@@ -35,7 +35,7 @@
     "@fullcalendar/interaction": "^6.1.15",
     "@fullcalendar/react": "^6.1.15",
     "@supabase/supabase-js": "^2.112.3",
-    "dexie": "^4.4.5",
+    "dexie": "^4.4.7",
     "dexie-react-hooks": "^4.4.0",
     "firebase": "^12.18.0",
     "fullcalendar": "^7.1.1",
